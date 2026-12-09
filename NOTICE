@@ -6,3 +6,4 @@ js-yaml copyright (C) 2011-2015 by Vitaly Puzrin.
 Both libraries retain their MIT license text in prototype/index.html.
 External products named in the catalog are references and are not distributed here.
 Live dependencies include yaml, ws and @xterm/xterm (MIT). License texts are distributed with the installed packages. Helm is licensed under Apache-2.0.
+The Go API uses Kubernetes client-go and apimachinery (Apache-2.0). Dependency versions are recorded in go.mod and go.sum.

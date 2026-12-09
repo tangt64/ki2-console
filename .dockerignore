@@ -8,3 +8,9 @@
 !web/live.*
 !package.json
 !package-lock.json
+
+!go.mod
+!go.sum
+!cmd/
+!cmd/api/
+!cmd/api/**

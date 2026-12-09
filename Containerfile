@@ -1,3 +1,9 @@
+FROM golang:1.25-bookworm AS api
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY cmd/api ./cmd/api
+RUN CGO_ENABLED=0 go build -mod=readonly -trimpath -o /ki2-api ./cmd/api
 FROM node:24-alpine AS helm
 ARG TARGETARCH
 RUN apk add --no-cache curl && arch="${TARGETARCH:-$(uname -m)}" && \
@@ -7,6 +13,7 @@ RUN apk add --no-cache curl && arch="${TARGETARCH:-$(uname -m)}" && \
     echo "$sum  /tmp/helm.tgz" | sha256sum -c - && tar -xzf /tmp/helm.tgz -C /tmp "linux-$arch/helm" && cp "/tmp/linux-$arch/helm" /helm
 FROM node:24-alpine
 WORKDIR /app
+COPY --from=api /ki2-api /usr/local/bin/ki2-api
 COPY --from=helm /helm /usr/local/bin/helm
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund
@@ -16,4 +23,4 @@ COPY web/live.html web/live.js web/
 USER 1000:1000
 ENV BIND=0.0.0.0
 EXPOSE 8080
-CMD ["node","server/main.mjs"]
+CMD ["/usr/local/bin/ki2-api"]

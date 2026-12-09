@@ -1,3 +1,4 @@
+import {goList} from './go-list.mjs'
 import {operate} from '../server/operations.mjs'
 import {sameOrigin,xterm} from '../server/assets.mjs'
 import { mkdirSync, readdirSync, readFileSync, writeFileSync, renameSync } from 'node:fs'
@@ -14,7 +15,7 @@ const ready = r => r?.status === 'create_complete'
 const invalid = r => !r || /delet|fail|error|reject/i.test(r.status)
 
 export function portal({ root, chart, image, find, inspect, context, authorize, audit, lock,
-  deploy = install, client = portalClient, now = Date.now, onReady, existingIds = [],
+  deploy = install, client = portalClient, goBinary = process.env.KI2_GO_BINARY, now = Date.now, onReady, existingIds = [],
   pullSecret = '', allNamespaces = false, reconcileBinding = false }) {
   if (!imageOK(image)) throw Error('KI2_CONSOLE_IMAGE requires a registry digest')
   mkdirSync(root,{recursive:true,mode:0o700})
@@ -123,7 +124,9 @@ export function portal({ root, chart, image, find, inspect, context, authorize, 
         const kind = req.params.resource
         if (!Object.hasOwn(resources,kind)) return res.sendStatus(404)
         const conn = await context(record,row.uid)
-        const [status,data] = await listResources(client(conn,row.userId),kind,req.query.namespace)
+        const [status,data] = goBinary
+          ? await goList(goBinary,conn,row.userId,kind,req.query.namespace)
+          : await listResources(client(conn,row.userId),kind,req.query.namespace)
         await audit(req,record,'list.'+kind,status,status === 400 ? null : req.query.namespace)
         return res.status(status).json(data)
       }

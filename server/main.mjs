@@ -13,7 +13,7 @@ if(!demo&&!api)throw Error('Set KI2_API to a trusted Kubernetes HTTPS origin, or
 if(!demo)client(api,process.env.KI2_CA,()=>null)
 const files=demo?{'/':'prototype/index.html','/web/console.js':'web/console.js','/web/shell.js':'web/shell.js','/web/theme.css':'web/theme.css'}:{'/':'web/live.html','/web/live.js':'web/live.js'}
 const audit=process.env.KI2_AUDIT_FILE
-http.createServer(async(req,res)=>{
+const server=http.createServer(async(req,res)=>{
   res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'"+(demo?" 'unsafe-inline'":"")+"; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'")
   res.setHeader('X-Content-Type-Options','nosniff')
   res.setHeader('Cache-Control','no-store')
@@ -60,4 +60,6 @@ http.createServer(async(req,res)=>{
     }
     reply(404,{error:'not found'})
   }catch{reply(502,{error:'upstream or storage unavailable'})}
-}).listen(port,host,()=>console.log('KI² '+mode+' listening on '+host+':'+port))
+})
+if(!demo&&process.env.KI2_INTERNAL_SOCKET)server.listen(process.env.KI2_INTERNAL_SOCKET)
+else server.listen(port,host,()=>console.log('KI² '+mode+' listening on '+host+':'+port))

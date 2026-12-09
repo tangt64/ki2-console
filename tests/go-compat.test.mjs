@@ -1,0 +1,84 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {execFileSync,spawn} from 'node:child_process'
+import {mkdtempSync,readFileSync,rmSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import https from 'node:https'
+import {once} from 'node:events'
+import {setTimeout as pause} from 'node:timers/promises'
+import {resources,listResources} from '../server/kube.mjs'
+import {portal} from '../plugins/portal.mjs'
+import {goList} from '../plugins/go-list.mjs'
+const binary=process.env.KI2_GO_BINARY_TEST
+test('Go 독립 서버와 터미널랩 경로가 기존 18종 자원 계약을 유지한다',{skip:!binary,timeout:60000},async t=>{
+ const dir=mkdtempSync(join(tmpdir(),'ki2-test-'))
+ t.after(()=>rmSync(dir,{recursive:true,force:true}))
+ const crt=join(dir,'crt'),keyFile=join(dir,'key')
+ execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-keyout',keyFile,'-out',crt,'-days','1','-subj','/CN=localhost','-addext','subjectAltName=IP:127.0.0.1'],{stdio:'ignore'})
+ const cert=readFileSync(crt),key=readFileSync(keyFile)
+ const item={metadata:{name:'one',namespace:'alpha'},data:{key:'private'},spec:{replicas:3,clusterIP:'None',policyTypes:['Ingress','Egress'],schedule:'0 * * * *'},status:{readyReplicas:2,phase:'Running',hard:{pods:3},numberReady:3,desiredNumberScheduled:5,conditions:[{type:'Complete',status:'True'},{type:'Ready',status:'True'}]},provisioner:'test'}
+ await assert.rejects(goList(binary+'/unavailable',{server:new URL('https://localhost'),cert,key,ca:cert},42,'pods',''))
+ assert.deepEqual(await goList(binary,{},42,'pods',['a','b']),[400,{error:'namespace'}])
+ const paths=[]
+ const cluster=https.createServer({cert,key,ca:cert,requestCert:true,rejectUnauthorized:false},async(req,res)=>{
+  const actor=req.headers['impersonate-user']
+  if(actor){assert(req.socket.authorized);assert.equal(actor,'ki2:terminal-lab:42');assert(!req.headers.authorization)}
+  else assert.equal(req.headers.authorization,'Bearer sample')
+  res.setHeader('content-type','application/json')
+  let raw='';for await(const part of req)raw+=part
+  const url=new URL(req.url,'https://localhost')
+  assert.equal(url.searchParams.get('timeout'),'12s')
+  url.searchParams.delete('timeout')
+  paths.push([url.pathname+url.search,raw?JSON.parse(raw).spec.resourceAttributes:null])
+  res.end(JSON.stringify(raw?{kind:'SelfSubjectAccessReview',apiVersion:'authorization.k8s.io/v1',status:{allowed:true}}:{kind:'List',apiVersion:'v1',items:[item]}))
+ })
+ cluster.listen(0,'127.0.0.1');await once(cluster,'listening')
+ t.after(()=>{cluster.closeAllConnections();cluster.close()})
+ const server=new URL('https://127.0.0.1:'+cluster.address().port)
+ const port=String(18000+process.pid%20000),base='http://127.0.0.1:'+port
+ const child=spawn(binary,[],{env:{...process.env,KI2_CA:crt,KI2_API:server.origin,BIND:'127.0.0.1',PORT:port,KI2_AUDIT_FILE:join(dir,'audit')},stdio:['ignore','ignore','inherit']})
+ t.after(async()=>{if(child.exitCode===null&&child.signalCode===null){const exit=once(child,'exit');child.kill();await exit}})
+ for(let i=0;i<100;i++){if((await fetch(base+'/healthz').catch(()=>null))?.ok)break;await pause(60)}
+ assert.equal(await (await fetch(base+'/')).text(),readFileSync('web/live.html','utf8'))
+ const headers={Authorization:'Bearer sample','Content-Type':'application/json','X-KI2-Action':'1'}
+ for(const [kind,[,,global]] of Object.entries(resources)){
+  for(const ns of global?['']:['','alpha']){
+   const expected=[]
+   const ref=await listResources(async(path,method,body)=>{
+    expected.push([path,body?.spec.resourceAttributes??null])
+    return {status:200,data:body?{status:{allowed:true}}:{items:[item]}}
+   },kind,ns)
+   const response=await fetch(base+'/api/v1/'+kind+'?namespace='+ns,{headers})
+   assert.deepEqual([response.status,await response.json()],ref,kind)
+   assert.deepEqual(paths.splice(0),expected,kind)
+   assert.deepEqual(await goList(binary,{server,cert,key,ca:cert},42,kind,ns),ref,kind)
+   assert.deepEqual(paths.splice(0),expected,kind)
+  }
+ }
+ // Exercise the shared SSO adapter, including checks before the credential hand-off.
+ const record={id:7,userId:42,projectName:'team',clusterUuid:'capo-test',status:'create_complete'}
+ let uid='current',allow=true,route,contexts=0
+ const adapter=portal({root:dir,goBinary:binary,image:'example.test/ki2@sha256:'+'1'.repeat(64),
+  find:async()=>record,inspect:async()=>({uid,status:'create_complete'}),lock:(_,fn)=>fn(),
+  authorize:async()=>allow,audit:async()=>{},deploy:async()=>{},
+  context:async()=>{contexts++;return {server,ca:cert,cert,key,available:async()=>true}}})
+ adapter.enqueue(record,uid)
+ await adapter.tick()
+ adapter.register({post(){},get(path,...args){if(path.endsWith('/:resource'))route=args.at(-1)}})
+ const run=id=>route({params:{id:'7',resource:'pods'},query:{namespace:'alpha'},user:{id}},
+  {set(){},sendStatus:n=>n,status:n=>({json:body=>[n,body]})})
+ const initial=contexts
+ assert.equal(await run(43),404)
+ allow=false;assert.equal(await run(42),403);allow=true
+ uid='replaced';assert.equal(await run(42),409);uid='current'
+ assert.equal(contexts,initial)
+ assert.equal(paths.length,0)
+ assert.deepEqual(await run(42),[200,{items:[{name:'one',phase:'Running'}],truncated:false}])
+ assert.equal(paths.length,2)
+ const op=extra=>fetch(base+'/api/operations',{method:'POST',headers:{...headers,...extra},body:JSON.stringify({action:'catalog'})})
+ assert.equal((await op({'X-KI2-Action':'0'})).status,403)
+ assert.equal((await op({Authorization:''})).status,401)
+ assert.equal((await op({})).status,200)
+ assert(!readFileSync(join(dir,'audit'),'utf8').includes('sample'))
+})
