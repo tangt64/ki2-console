@@ -1,17 +1,18 @@
 # KI² Console
 
-**v0.2.0-alpha.1 · Go 전환 개발 브랜치**
+**v0.2.0-alpha.2 · Go 전환 개발 브랜치**
 
 KI² Console은 웹에서 Kubernetes 자원을 조회하고 변경하는 관리 콘솔입니다. 터미널랩에서 로그인한 계정으로 접속하거나 인증 프록시를 통해 독립 실행할 수 있습니다.
 
-[릴리스 안내](docs/releases/v0.2.0-alpha.1.md) · [설치 방법](docs/deployment.md) · [터미널랩 연동](docs/portal-alpha2.md) · [변경 이력](CHANGELOG.md)
+[릴리스 안내](docs/releases/v0.2.0-alpha.2.md) · [설치 방법](docs/deployment.md) · [터미널랩 연동](docs/portal-alpha2.md) · [변경 이력](CHANGELOG.md)
 
 ## 실제 클러스터에서 할 수 있는 작업
 
 | 메뉴 | 주요 기능 |
 | --- | --- |
 | 자원 관리 | Kubernetes 자원 18종 조회, 생성, 수정, 삭제 |
-| YAML Studio | YAML 편집, 변경 전후 비교, 적용 확인 |
+| API 탐색 · CRD | API 그룹과 버전별 자원 탐색, CR 및 CRD 관리 |
+| YAML Studio | YAML 생성·편집, 서버 검증, 변경 비교, SSA 및 적용 확인 |
 | 실행 자원 | Pod 실시간 로그와 웹 터미널, Deployment 재시작·복제본 수 조정·롤백 |
 | Helm 관리 | 카탈로그 차트 설치, 릴리스 이력 조회, 업그레이드, 롤백, 삭제 |
 | 감사 로그 | 작업 대상과 요청 결과 확인 |
@@ -35,7 +36,7 @@ npm run demo
 
 독립 실행 시 `KI2_API`에 신뢰할 Kubernetes API 주소를 설정하고 인증 프록시에서 사용자별 토큰을 전달하세요. Linux에서 `npm ci --ignore-scripts` 후 `go run ./cmd/api`로 Go 서버를 시작합니다. `npm start`는 기존 Node.js 서버를 실행합니다. Helm 작업에는 Helm 4.2.0이 필요하며 제공하는 컨테이너 이미지에 포함되어 있습니다.
 
-터미널랩에서는 기존 로그인 세션을 사용합니다. [SSO 및 자동 설치 안내](docs/portal-alpha2.md)와 [현재 버전의 권한 설정](docs/releases/v0.2.0-alpha.1.md)을 함께 확인하세요.
+터미널랩에서는 기존 로그인 세션을 사용합니다. [SSO 및 자동 설치 안내](docs/portal-alpha2.md)와 [현재 버전의 권한 설정](docs/releases/v0.2.0-alpha.2.md)을 함께 확인하세요.
 
 ## 프로젝트 안내
 

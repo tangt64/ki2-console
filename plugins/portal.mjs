@@ -1,3 +1,4 @@
+import {operationsWorker,usesGo} from './go-operations.mjs'
 import {goList} from './go-list.mjs'
 import {operate} from '../server/operations.mjs'
 import {sameOrigin,xterm} from '../server/assets.mjs'
@@ -18,6 +19,7 @@ export function portal({ root, chart, image, find, inspect, context, authorize, 
   deploy = install, client = portalClient, goBinary = process.env.KI2_GO_BINARY, now = Date.now, onReady, existingIds = [],
   pullSecret = '', allNamespaces = false, reconcileBinding = false }) {
   if (!imageOK(image)) throw Error('KI2_CONSOLE_IMAGE requires a registry digest')
+  const go=goBinary?operationsWorker(goBinary):null
   mkdirSync(root,{recursive:true,mode:0o700})
   const file = id => join(root,String(id)+'.json')
   const read = id => {
@@ -111,10 +113,21 @@ export function portal({ root, chart, image, find, inspect, context, authorize, 
       }
       if (action === 'ops') {
         if(!sameOrigin(req))return res.sendStatus(403)
-        const local=['poll','close','audit','catalog'].includes(req.body?.action)
+        const useGo=go&&usesGo(req.body)
+        const local=!useGo&&['poll','close','audit','catalog'].includes(req.body?.action)
         const conn=local?null:await context(record,row.uid)
         const transport={...conn,headers:{'Impersonate-User':'ki2:terminal-lab:'+row.userId}}
         const actor=JSON.stringify([id,row.uid,row.userId,req.sessionID])
+        if(useGo){
+          if(!req.sessionID)return res.sendStatus(401)
+          const [status,data]=await go.run(conn,row.userId,actor,req.body)
+          if(req.body.action==='audit'&&status===200){
+            const [,older]=await operate({actor},{action:'audit'})
+            data.items=[...data.items,...older.items].sort((a,b)=>b.time-a.time).slice(0,100)
+          }
+          await audit(req,record,req.body.action,status,req.body.namespace)
+          return res.status(status).json(data)
+        }
         const [status,data]=await operate({actor,transport,call:local?null:client(conn,row.userId),
           audit:e=>audit(req,record,e.action,e.status,e.namespace,e)},req.body)
         return res.status(status).json(data)
@@ -131,6 +144,7 @@ export function portal({ root, chart, image, find, inspect, context, authorize, 
         return res.status(status).json(data)
       }
       const asset = action === 'html' ? 'live.html' : 'live.js'
+      if(!go&&action==='html')return res.type('html').send(readFileSync(new URL('../web/live.html',import.meta.url),'utf8').replace(' data-backend="go"',''))
       return res.type(asset.split('.')[1]).send(readFileSync(new URL('../web/'+asset,import.meta.url)))
     } catch { return res.sendStatus(503) }
   }
@@ -164,5 +178,5 @@ export function portal({ root, chart, image, find, inspect, context, authorize, 
     app.get(base+'/web/live.js',auth,handle('js'))
     app.get(base+'/api/v1/:resource',auth,handle('list'))
   }
-  return {enqueue,tick,decorate,register}
+  return {enqueue,tick,decorate,register,close:()=>go?.close()}
 }

@@ -20,6 +20,7 @@ test('Go 독립 서버와 터미널랩 경로가 기존 18종 자원 계약을 �
  const item={metadata:{name:'one',namespace:'alpha'},data:{key:'private'},spec:{replicas:3,clusterIP:'None',policyTypes:['Ingress','Egress'],schedule:'0 * * * *'},status:{readyReplicas:2,phase:'Running',hard:{pods:3},numberReady:3,desiredNumberScheduled:5,conditions:[{type:'Complete',status:'True'},{type:'Ready',status:'True'}]},provisioner:'test'}
  await assert.rejects(goList(binary+'/unavailable',{server:new URL('https://localhost'),cert,key,ca:cert},42,'pods',''))
  assert.deepEqual(await goList(binary,{},42,'pods',['a','b']),[400,{error:'namespace'}])
+ let commits=0
  const paths=[]
  const cluster=https.createServer({cert,key,ca:cert,requestCert:true,rejectUnauthorized:false},async(req,res)=>{
   const actor=req.headers['impersonate-user']
@@ -28,8 +29,14 @@ test('Go 독립 서버와 터미널랩 경로가 기존 18종 자원 계약을 �
   res.setHeader('content-type','application/json')
   let raw='';for await(const part of req)raw+=part
   const url=new URL(req.url,'https://localhost')
-  assert.equal(url.searchParams.get('timeout'),'12s')
+  if(!url.pathname.endsWith('/configmaps')||req.method!=='POST')assert.equal(url.searchParams.get('timeout'),'12s')
   url.searchParams.delete('timeout')
+  if(req.method==='POST'&&url.pathname==='/api/v1/namespaces/alpha/configmaps'){
+   assert.equal(req.method,'POST')
+   assert.equal(url.searchParams.get('fieldValidation'),'Strict')
+   if(url.searchParams.get('dryRun')!=='All')commits++
+   res.end(raw);return
+  }
   paths.push([url.pathname+url.search,raw?JSON.parse(raw).spec.resourceAttributes:null])
   res.end(JSON.stringify(raw?{kind:'SelfSubjectAccessReview',apiVersion:'authorization.k8s.io/v1',status:{allowed:true}}:{kind:'List',apiVersion:'v1',items:[item]}))
  })
@@ -58,14 +65,15 @@ test('Go 독립 서버와 터미널랩 경로가 기존 18종 자원 계약을 �
  }
  // Exercise the shared SSO adapter, including checks before the credential hand-off.
  const record={id:7,userId:42,projectName:'team',clusterUuid:'capo-test',status:'create_complete'}
- let uid='current',allow=true,route,contexts=0
+ let uid='current',allow=true,route,ops,contexts=0
  const adapter=portal({root:dir,goBinary:binary,image:'example.test/ki2@sha256:'+'1'.repeat(64),
   find:async()=>record,inspect:async()=>({uid,status:'create_complete'}),lock:(_,fn)=>fn(),
   authorize:async()=>allow,audit:async()=>{},deploy:async()=>{},
   context:async()=>{contexts++;return {server,ca:cert,cert,key,available:async()=>true}}})
  adapter.enqueue(record,uid)
  await adapter.tick()
- adapter.register({post(){},get(path,...args){if(path.endsWith('/:resource'))route=args.at(-1)}})
+ t.after(()=>adapter.close())
+ adapter.register({post(path,...args){if(path.endsWith('/operations'))ops=args.at(-1)},get(path,...args){if(path.endsWith('/:resource'))route=args.at(-1)}})
  const run=id=>route({params:{id:'7',resource:'pods'},query:{namespace:'alpha'},user:{id}},
   {set(){},sendStatus:n=>n,status:n=>({json:body=>[n,body]})})
  const initial=contexts
@@ -76,9 +84,41 @@ test('Go 독립 서버와 터미널랩 경로가 기존 18종 자원 계약을 �
  assert.equal(paths.length,0)
  assert.deepEqual(await run(42),[200,{items:[{name:'one',phase:'Running'}],truncated:false}])
  assert.equal(paths.length,2)
+ const studio={action:'template',resource:'deployments',namespace:'alpha'}
+ const shared=async(body,sessionID='session')=>ops({sessionID,params:{id:'7'},headers:{'x-ki2-action':'1','content-type':'application/json'},user:{id:42},body},
+  {set(){},sendStatus:n=>[n],status:n=>({json:data=>[n,data]})})
+ assert.equal((await shared(studio,''))[0],401)
+ const [status,template]=await shared(studio)
+ assert.equal(status,200);assert.match(template.yaml,/kind: Deployment/)
+ assert.equal((await shared({action:'audit'}))[1].items[0].action,'template')
+ assert.equal((await shared({action:'audit'},'other'))[1].items.length,0)
+ const go=await fetch(base+'/api/operations',{method:'POST',headers,body:JSON.stringify(studio)})
+ assert.deepEqual(await go.json(),template)
+ const change={action:'create',namespace:'alpha',resource:'configmaps',yaml:'apiVersion: v1\nkind: ConfigMap\nmetadata: {name: check, namespace: alpha}\ndata: {key: private-payload}'}
+ const send=async(body,token='sample')=>{
+  const response=await fetch(base+'/api/operations',{method:'POST',headers:{...headers,Authorization:'Bearer '+token},body:JSON.stringify(body)})
+  return [response.status,await response.json()]
+ }
+ const [a,preview]=await shared(change)
+ assert.equal(a,200);assert.match(preview.ticket,/^go-/);assert.equal(commits,0)
+ const ticket={action:'confirm',ticket:preview.ticket}
+ assert.equal((await shared(ticket,'other'))[0],409)
+ assert.equal((await shared(ticket))[0],200);assert.equal(commits,1)
+ assert.equal((await shared(ticket))[0],409)
+ const [ok,standalone]=await send(change)
+ assert.equal(ok,200);assert.equal(commits,1)
+ const confirm={action:'confirm',ticket:standalone.ticket}
+ assert.equal((await send(confirm,'other'))[0],409)
+ assert.equal((await send(confirm))[0],200)
+ assert.equal(commits,2)
+ assert.equal((await send(confirm))[0],409)
+ assert(!readFileSync(join(dir,'audit'),'utf8').includes('private-payload'))
  const op=extra=>fetch(base+'/api/operations',{method:'POST',headers:{...headers,...extra},body:JSON.stringify({action:'catalog'})})
  assert.equal((await op({'X-KI2-Action':'0'})).status,403)
  assert.equal((await op({Authorization:''})).status,401)
  assert.equal((await op({})).status,200)
+ const history=await (await fetch(base+'/api/operations',{method:'POST',headers,body:JSON.stringify({action:'audit'})})).json()
+ assert(history.items.some(x=>x.action==='template'))
+ assert(history.items.some(x=>x.action==='catalog'))
  assert(!readFileSync(join(dir,'audit'),'utf8').includes('sample'))
 })

@@ -159,7 +159,56 @@ async function combined(space,g){
  if(!list.children.length&&problems.length)empty('조회 가능한 자원이 없습니다.','권한과 조회 범위를 확인하세요.')
 }
 
+const goEnabled=document.body.dataset.backend==='go'
+const extraKinds=new Map()
+$('#discover').hidden=!goEnabled
+let discoverGeneration=0
+async function loadKinds(){
+ const v=$('#apiVersion').value,g=++discoverGeneration
+ const select=$('#apiKind')
+ select.replaceChildren();$('#pickKind').disabled=true
+ $('#discoveryStatus').textContent='자원 조회 중…'
+ try{
+  const {items}=await api({action:'discover',version:v})
+  if(g!==discoverGeneration)return
+  for(const item of items){
+   const opt=new Option(item.kind+' · '+(item.namespaced?'네임스페이스':'클러스터'),item.id)
+   opt.info=item;select.add(opt)
+  }
+  $('#pickKind').disabled=!items.length
+  $('#discoveryStatus').textContent=items.length?items.length+'종 · 실제 조회와 변경은 사용자 권한에 따릅니다.':'조회할 수 있는 자원 종류가 없습니다.'
+ }catch(e){if(g===discoverGeneration)$('#discoveryStatus').textContent=e.message}
+}
+bind('discover',async()=>{
+ collapse()
+ const dialog=$('#discoverDialog'),select=$('#apiVersion')
+ if(dialog.open)return
+ dialog.showModal()
+ const g=++discoverGeneration
+ select.replaceChildren();$('#apiKind').replaceChildren();$('#pickKind').disabled=true
+ $('#discoveryStatus').textContent='API 그룹 조회 중…'
+ try{
+  const {versions}=await api({action:'discover'})
+  if(g!==discoverGeneration||!dialog.open)return
+  for(const v of versions)select.add(new Option(v,v))
+  if(versions.includes('apiextensions.k8s.io/v1'))select.value='apiextensions.k8s.io/v1'
+  await loadKinds()
+ }catch(e){$('#discoveryStatus').textContent=e.message}
+})
+$('#apiVersion').onchange=run(loadKinds)
+bind('cancelDiscover',()=>$('#discoverDialog').close())
+bind('pickKind',async()=>{
+ const item=$('#apiKind').selectedOptions[0]?.info
+ if(!item)return
+ if(!menus.has(item.id)&&!extraKinds.has(item.id)){
+  extraKinds.set(item.id,item)
+  for(const select of [kind,$('#createKind')])select.add(new Option(item.kind+' · '+item.version,item.id))
+  if(!item.namespaced)globalKinds.add(item.id)
+ }
+ $('#discoverDialog').close();kind.value=item.id;mode(false);await refresh()
+})
 async function getList(resource,space){
+ if(extraKinds.has(resource))return api({action:'list',resource,namespace:space})
  const r=await fetch('./api/v1/'+resource+(space?'?namespace='+encodeURIComponent(space):''),{cache:'no-store',signal:listController.signal})
  if(!r.ok)throw Object.assign(Error(({400:'네임스페이스를 확인하세요.',401:'다시 로그인하세요.',403:'조회 권한이 없습니다. 네임스페이스를 지정해 보세요.'})[r.status]||'조회 실패'),{status:r.status})
  return r.json()
@@ -195,7 +244,7 @@ async function inventory(resource,space,global,g){
 async function api(body) {
   const response=await fetch('./api/operations',{method:'POST',headers:{'Content-Type':'application/json','X-KI2-Action':'1'},body:JSON.stringify(body),cache:'no-store'})
   const data=await response.json().catch(()=>({}))
-  if(!response.ok)throw Error(data.error||data.message||'요청 실패 · '+response.status)
+  if(!response.ok)throw Object.assign(Error(data.error||data.message||'요청 실패 · '+response.status),{status:response.status})
   return data
 }
 function scope(name){return {resource:kind.value,namespace:ns.disabled?undefined:ns.value.trim(),name}}
@@ -212,7 +261,7 @@ function highlight(el,text,other,fallback){
   }
 }
 bind('audit',async()=>{
-  const {items}=await api({action:'audit'})
+  const {items,partial}=await api({action:'audit'})
   const target=$('#entries')
   target.replaceChildren()
   for(const item of items){
@@ -221,6 +270,7 @@ bind('audit',async()=>{
     target.append(li)
   }
   if(!items.length)target.textContent='이 세션에 기록된 작업이 없습니다.'
+  if(partial)target.prepend('일부 작업 기록을 가져오지 못했습니다.')
   $('#trail').showModal()
 })
 bind('hideAudit',()=>$('#trail').close())
@@ -231,7 +281,7 @@ async function compare(b){
   const result=await api(b)
   if(g!==generation||dlg.open)return
   ticket=result.ticket
-  $('#target').textContent=[b.namespace||'클러스터',b.chart||b.resource,b.name,b.action].filter(Boolean).join(' / ')
+  $('#target').textContent=[b.namespace||'클러스터',b.chart||b.resource,result.name||b.name,b.action].filter(Boolean).join(' / ')
   highlight($('#before'),result.before,result.after,'새 자원')
   highlight($('#after'),result.after,result.before,'삭제 예정')
   $('#apply').textContent=['delete','uninstall'].includes(b.action)?'삭제 확인':'확인 후 적용'
@@ -250,21 +300,28 @@ bind('apply',async()=>{
 })
 bind('back',()=>dlg.close())
 function edit(b,title,text) {
-  draft=b;$('#title').textContent=title;yaml.value=text;editor.hidden=false
+  $('#ssa').hidden=!goEnabled||!!b.chart||!['update','create'].includes(b.action);draft=b;$('#title').textContent=title;yaml.value=text;editor.hidden=false
   editor.scrollIntoView({block:'nearest'});yaml.focus()
 }
 bind('cancel',()=>{editor.hidden=true;draft=null})
+bind('ssa',()=>compare({...draft,action:'apply',yaml:yaml.value}))
 bind('preview',()=>compare({...draft,[draft.chart?'values':'yaml']:yaml.value}))
 yaml.onkeydown=e=>{
   if(e.key==='Tab'){e.preventDefault();yaml.setRangeText('  ',yaml.selectionStart,yaml.selectionEnd,'end')}
 }
 bind('dismissKind',()=>$('#chooseKind').close())
 bind('startKind',()=>{
- $('#chooseKind').close();kind.value=$('#createKind').value;mode(false);create()
+ $('#chooseKind').close();kind.value=$('#createKind').value;mode(false);return create()
 })
-function create(){
+async function create(){
   if(kind.value==='all')return $('#chooseKind').showModal()
   const namespace=targetNamespace()
+  if(goEnabled){
+   const g=generation,b={resource:kind.value,namespace}
+   const result=await api({...b,action:'template'})
+   if(g===generation)edit({...b,action:'create'},'YAML Studio · '+result.kind+' 생성',result.yaml)
+   return
+  }
   const name=kind.selectedOptions[0].text.slice(0,-1).replace('Policie','Policy').replace('Ingresse','Ingress').replace('StorageClasse','StorageClass')
   const version=({Deployment:'apps/v1',ReplicaSet:'apps/v1',StatefulSet:'apps/v1',DaemonSet:'apps/v1',Job:'batch/v1',CronJob:'batch/v1',Ingress:'networking.k8s.io/v1',NetworkPolicy:'networking.k8s.io/v1',StorageClass:'storage.k8s.io/v1'})[name]||'v1'
   const template='apiVersion: '+version+'\nkind: '+name+'\nmetadata:\n  name: example\n'+(ns.disabled?'':'  namespace: '+namespace+'\n')
@@ -272,7 +329,7 @@ function create(){
   edit({...scope(),namespace,action:'create'},'YAML Studio · '+name+' 생성',template+next+'\n')
 }
 bind('new',create)
-bind('studio',()=>{if(helm||monitoring)mode(false);create()})
+bind('studio',()=>{if(helm||monitoring)mode(false);return create()})
 let monitoring=false, pollTimer, samples=[], sampleScope
 bind('monitor',()=>{mode(false);monitoring=true;return refresh()})
 function watchStatus(data){
@@ -464,7 +521,7 @@ function reset(){
 }
 let timer
 kind.onchange=run(refresh)
-ns.oninput=()=>{if(!helm&&!ns.value.trim())kind.value='all';reset();clearTimeout(timer);timer=setTimeout(run(refresh),380)}
+ns.oninput=()=>{if(!helm&&!ns.value.trim()&&!extraKinds.has(kind.value))kind.value='all';reset();clearTimeout(timer);timer=setTimeout(run(refresh),380)}
 ns.onchange=()=>{if(timer){clearTimeout(timer);timer=null;run(refresh)()}}
 $('#all').onclick=()=>{ns.value='';if(monitoring)return run(refresh)();kind.value='all';mode(false);run(refresh)()}
 $('#search').oninput=filter

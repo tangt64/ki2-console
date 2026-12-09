@@ -30,11 +30,15 @@ func reply(w http.ResponseWriter, code int, data obj) {
 	json.NewEncoder(w).Encode(data)
 }
 func gateway(base rest.Config, legacy http.Handler, audit io.Writer) http.Handler {
+	engine := newEngine(audit)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		p := r.URL.Path
+		if r.Method == "POST" && p == "/api/operations" && engine.handle(w, r, base, legacy) {
+			return
+		}
 		if (r.Method == "POST" && p == "/api/operations") || (r.Method == "GET" && (p == "/" || p == "/web/live.js" || p == "/web/xterm.css" || p == "/web/xterm.js" || p == "/healthz")) {
 			if r.Header.Get("Upgrade") != "" {
 				reply(w, 400, obj{"error": "upgrade"})
@@ -197,7 +201,9 @@ func serve() error {
 }
 func main() {
 	var e error
-	if len(os.Args) == 2 && os.Args[1] == "portal-list" {
+	if len(os.Args) == 2 && os.Args[1] == "portal-ops" {
+		e = portalOps()
+	} else if len(os.Args) == 2 && os.Args[1] == "portal-list" {
 		e = portalList()
 	} else {
 		e = serve()

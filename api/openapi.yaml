@@ -1,11 +1,16 @@
 openapi: 3.0.3
 info:
   title: KI² operations gateway
-  version: 0.2.0-alpha.1
+  version: 0.2.0-alpha.2
 paths:
   /api/operations:
     post:
       summary: Preview, confirm, inspect or stream under the current identity
+      description: |
+        discover without version lists API versions. With version it lists discoverable resources.
+        Use the returned id in resource for list, template, read, create, update, apply and delete.
+        apply uses Server-Side Apply without force. Confirm a preview once within 120 seconds.
+        audit returns up to 100 recent events for the current identity.
       security: [{userToken: []}]
       parameters:
         - {in: header, name: X-KI2-Action, required: true, schema: {type: string, enum: ['1']}}
@@ -17,9 +22,10 @@ paths:
               type: object
               required: [action]
               properties:
-                action: {type: string, enum: [read, create, update, delete, restart, scale, revisions, rollback, confirm, log, exec, poll, close, catalog, releases, history, install, upgrade, helmRollback, uninstall, monitor, audit]}
+                action: {type: string, enum: [discover, list, template, apply, read, create, update, delete, restart, scale, revisions, rollback, confirm, log, exec, poll, close, catalog, releases, history, install, upgrade, helmRollback, uninstall, monitor, audit]}
                 namespace: {type: string}
                 resource: {type: string}
+                version: {type: string}
                 name: {type: string}
                 yaml: {type: string}
                 ticket: {type: string}
@@ -35,7 +41,8 @@ paths:
         '400': {description: Invalid request}
         '401': {description: Login required}
         '403': {description: Denied}
-        '409': {description: Stale version or ticket}
+        '409': {description: Stale version, field conflict or expired ticket}
+        '429': {description: Too many pending changes}
         '422': {description: Invalid manifest or upstream operation failure}
   /healthz:
     get:

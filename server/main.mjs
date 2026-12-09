@@ -46,7 +46,7 @@ const server=http.createServer(async(req,res)=>{
     if(p==='/healthz')return reply(200,{mode})
     if(Object.hasOwn(files,p)){
       const f=files[p],data=readFileSync(new URL('../'+f,import.meta.url))
-      res.writeHead(200,{'Content-Type':(f.endsWith('js')?'text/javascript':f.endsWith('css')?'text/css':'text/html')+'; charset=utf-8'});return res.end(data)
+      res.writeHead(200,{'Content-Type':(f.endsWith('js')?'text/javascript':f.endsWith('css')?'text/css':'text/html')+'; charset=utf-8'});return res.end(!demo&&p==='/'&&!process.env.KI2_INTERNAL_SOCKET?data.toString().replace(' data-backend="go"',''):data)
     }
     const resource=p.slice('/api/v1/'.length)
     if(!demo&&p.startsWith('/api/v1/')&&Object.hasOwn(resources,resource)){
