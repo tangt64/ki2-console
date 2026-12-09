@@ -10,7 +10,7 @@ export function client(origin,caPath,token) {
       let size=0;const parts=[]
       res.on('error',reject)
       res.on('data',chunk=>{if((size+=chunk.length)>8388608)res.destroy(Error('response too large'));else parts.push(chunk)})
-      res.on('end',()=>{try{resolve({status:res.statusCode,data:JSON.parse(Buffer.concat(parts).toString()||'{}')})}catch{reject(Error('invalid API response'))}})
+      res.on('end',()=>{try{resolve({status:res.statusCode,data:JSON.parse(Buffer.concat(parts).toString()||'{}')})}catch{if([403,404].includes(res.statusCode))resolve({status:res.statusCode,data:{}});else reject(Error('invalid API response'))}})
     })
     req.setTimeout(10000,()=>req.destroy(Error('timeout')))
     req.on('error',reject)

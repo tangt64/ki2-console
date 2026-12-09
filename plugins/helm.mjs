@@ -26,7 +26,7 @@ export function portalClient(connection, userId) {
       })
       res.on('end', () => {
         try { resolve({ status: res.statusCode, data: JSON.parse(Buffer.concat(parts).toString() || '{}') }) }
-        catch { reject(Error('Invalid response')) }
+        catch { if ([403,404].includes(res.statusCode)) resolve({status:res.statusCode,data:{}}); else reject(Error('Invalid response')) }
       })
     })
     req.on('error', reject)
