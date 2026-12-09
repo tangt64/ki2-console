@@ -1,6 +1,6 @@
 # KI² Console
 
-멀티 클러스터와 배포 흐름을 체험하는 데모, 실제 Kubernetes Pod를 조회하는 제한된 API, 선언형 설치용 Operator가 들어 있습니다. 현재 단계는 **0.1.0-alpha.1**입니다.
+멀티 클러스터와 배포 흐름을 체험하는 데모, 실제 Kubernetes 자원 18종을 조회하는 제한된 API, 선언형 설치용 Operator가 들어 있습니다. 현재 단계는 **0.1.0-alpha.2**입니다.
 
 ## 데모 시작
 
@@ -14,6 +14,6 @@ Node.js 22 이상에서 `npm run demo` 실행 후 http://127.0.0.1:8080 을 엽�
 
 ## 클러스터 연결
 
-[배포 가이드](docs/deployment.md)에 따라 읽기 전용 서버와 Operator를 별도로 검증합니다. 데모와 실제 서버는 서로 다른 진입점을 사용합니다. 실제 연동 범위는 사용자 토큰으로 선택한 네임스페이스의 Pod 이름과 상태를 최대 100개 조회하는 기능입니다. 로그인 프록시와 Kubernetes OIDC 설정은 운영 환경에서 제공합니다.
+[배포 가이드](docs/deployment.md)에 따라 읽기 전용 서버와 Operator를 별도로 검증합니다. 데모와 실제 서버는 서로 다른 진입점을 사용합니다. 실제 연동 범위는 Kubernetes RBAC가 허용한 자원 18종의 이름과 상태 요약을 종류별로 최대 100개 조회하는 기능입니다. 로그인 프록시와 Kubernetes OIDC 설정은 운영 환경에서 제공합니다.
 
-[터미널랩 검토](docs/terminal-lab.md) · [검증](docs/testing.md) · [업로드 준비](docs/publishing.md) · [남은 범위](ROADMAP.md)
+[터미널랩 SSO 및 자동 설치](docs/portal-alpha2.md) · [릴리스 안내](docs/releases/v0.1.0-alpha.2.md) · [검증](docs/testing.md) · [업로드 준비](docs/publishing.md) · [남은 범위](ROADMAP.md)

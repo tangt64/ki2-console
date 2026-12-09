@@ -1,19 +1,26 @@
 openapi: 3.0.3
 info:
   title: KI² read-only gateway
-  version: 0.1.0-alpha.1
+  version: 0.1.0-alpha.2
 paths:
   /healthz:
     get:
       responses:
         '200': {description: Process mode and liveness}
-  /api/v1/pods:
+  /api/v1/{resource}:
     get:
       security: [{userToken: []}]
       parameters:
+        - name: resource
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [pods, services, persistentvolumeclaims, deployments, statefulsets, daemonsets, replicasets, jobs, cronjobs, ingresses, networkpolicies, configmaps, serviceaccounts, resourcequotas, namespaces, nodes, persistentvolumes, storageclasses]
         - name: namespace
           in: query
-          required: true
+          description: Required except for nodes, namespaces, persistentvolumes and storageclasses where it must be omitted.
+          required: false
           schema: {type: string, maxLength: 63}
       responses:
         '200':

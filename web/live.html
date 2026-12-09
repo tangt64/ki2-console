@@ -1,3 +1,5 @@
 <!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>KI² Console · Read only</title>
-<style>body{font:16px system-ui;background:#f6f7fa;color:#232426;margin:0}header{padding:24px;background:#222;color:#ffda32}main{max-width:760px;margin:auto;padding:24px}input,button{font:inherit;padding:10px}button{background:#ffda32;border:0}li{padding:10px;border-bottom:1px solid #ccc}</style>
-<header>KI² Console · Read only</header><main><h1>Pod 상태 조회</h1><p>인증 프록시가 전달하는 사용자 토큰으로 조회합니다. 최대 100개까지 표시합니다.</p><form><label>네임스페이스 <input required maxlength="63" value="default"></label> <button>조회</button></form><p role="status"></p><ul></ul></main><script src="/web/live.js"></script></html>
+<style>body{font:16px system-ui;background:#f6f7fa;color:#232426;margin:0}header{padding:24px;background:#222;color:#ffda32}main{max-width:760px;margin:auto;padding:24px}input,button,select{font:inherit;padding:10px}form{display:flex;flex-wrap:wrap;align-items:end;gap:12px}input,select{display:block;margin-top:6px;max-width:100%;box-sizing:border-box}button{background:#ffda32;border:0;cursor:pointer}li{padding:10px;border-bottom:1px solid #ccc;overflow-wrap:anywhere}</style>
+<header>KI² Console · Read only</header><main><h1>쿠버네티스 자원 조회</h1><p>현재 계정의 권한으로 최대 100개까지 조회합니다.</p>
+<form><label>자원<select id="kind"></select></label><label>네임스페이스<input required maxlength="63" value="default"></label><button>조회</button></form>
+<p role="status"></p><ul></ul></main><script src="./web/live.js"></script></html>

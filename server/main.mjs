@@ -1,6 +1,6 @@
 import http from 'node:http'
 import {readFileSync,appendFileSync} from 'node:fs'
-import {client,pods} from './kube.mjs'
+import {client,listResources,resources} from './kube.mjs'
 const demo=process.argv.includes('--demo')
 const mode=demo?'demo':'live'
 const port=Number(process.env.PORT||8080)
@@ -24,11 +24,12 @@ http.createServer(async(req,res)=>{
       const f=files[p],data=readFileSync(new URL('../'+f,import.meta.url))
       res.writeHead(200,{'Content-Type':(f.endsWith('js')?'text/javascript':f.endsWith('css')?'text/css':'text/html')+'; charset=utf-8'});return res.end(data)
     }
-    if(!demo&&p==='/api/v1/pods'){
+    const resource=p.slice('/api/v1/'.length)
+    if(!demo&&p.startsWith('/api/v1/')&&Object.hasOwn(resources,resource)){
       const ns=url.searchParams.get('namespace'),auth=req.headers.authorization||''
       if(!/^Bearer [a-zA-Z0-9._~+/=-]+$/.test(auth))return reply(401,{error:'OIDC bearer required'})
-      const [status,result]=await pods(client(api,process.env.KI2_CA,()=>auth.slice(7)),ns)
-      const entry=JSON.stringify({time:new Date().toISOString(),status,namespace:status===400?null:ns,action:'list pods'})+'\n'
+      const [status,result]=await listResources(client(api,process.env.KI2_CA,()=>auth.slice(7)),resource,ns)
+      const entry=JSON.stringify({time:new Date().toISOString(),status,namespace:status===400?null:ns,action:'list '+resource})+'\n'
       if(audit)appendFileSync(audit,entry,{mode:0o600})
       else process.stdout.write(entry)
       return reply(status,result)

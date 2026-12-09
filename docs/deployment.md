@@ -31,7 +31,7 @@ kubectl describe ki2c ki2-web -n ki2-system
 
 `KI2_API=https://kubernetes.default.svc`, `KI2_CA=/trust/ca.crt`는 컨트롤러에서 지정합니다. 로컬 검증에는 신뢰하는 API HTTPS 원점과 CA 파일 경로로 환경 변수를 설정하고 `npm start`를 사용합니다. Kube API 주소를 사용자 입력으로 받지 않습니다.
 
-인증 프록시는 외부 Authorization 헤더를 제거하고, 인증 후 API 서버가 신뢰하는 사용자별 bearer 토큰을 주입합니다. issuer, audience, 그룹 매핑과 만료 검증을 배포 환경에 맞춥니다. API 요청은 [SelfSubjectAccessReview](https://kubernetes.io/docs/reference/access-authn-authz/authorization/)와 실제 Pod 목록 요청 모두 같은 토큰을 씁니다. 조회는 list pods 권한이 필요합니다. API 서버의 인증 및 인가 결과가 최종 기준입니다. 별도 Ingress, TLS, 프록시 및 접근 네트워크 제한은 포함하지 않았습니다.
+인증 프록시는 외부 Authorization 헤더를 제거하고, 인증 후 API 서버가 신뢰하는 사용자별 bearer 토큰을 주입합니다. issuer, audience, 그룹 매핑과 만료 검증을 배포 환경에 맞춥니다. API 요청은 [SelfSubjectAccessReview](https://kubernetes.io/docs/reference/access-authn-authz/authorization/)와 실제 자원 목록 요청 모두 같은 토큰을 씁니다. 각 종류의 list 권한이 필요합니다. 포털 내장 경로는 [터미널랩 SSO 및 자동 설치](portal-alpha2.md)를 참조하세요. API 서버의 인증 및 인가 결과가 최종 기준입니다. 별도 Ingress, TLS, 프록시 및 접근 네트워크 제한은 포함하지 않았습니다.
 
 기본 감사 이벤트는 stdout으로 내보냅니다. 외부 수집기에서 보존하거나, 단일 프로세스에서 쓰기 가능한 영속 볼륨 경로를 KI2_AUDIT_FILE에 지정합니다. 다중 복제본에서는 중앙 수집기를 권장합니다. 실제 사용자 식별 감사는 API 서버 감사 로그와 상관 분석합니다. 화면의 예시 계정은 이 서버에 로그인할 수 없습니다.
 
