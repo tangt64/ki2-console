@@ -14,7 +14,8 @@ const ready = r => r?.status === 'create_complete'
 const invalid = r => !r || /delet|fail|error|reject/i.test(r.status)
 
 export function portal({ root, chart, image, find, inspect, context, authorize, audit, lock,
-  deploy = install, client = portalClient, now = Date.now }) {
+  deploy = install, client = portalClient, now = Date.now, onReady, existingIds = [],
+  pullSecret = '', allNamespaces = false, reconcileBinding = false }) {
   if (!imageOK(image)) throw Error('KI2_CONSOLE_IMAGE requires a registry digest')
   mkdirSync(root,{recursive:true,mode:0o700})
   const file = id => join(root,String(id)+'.json')
@@ -27,11 +28,14 @@ export function portal({ root, chart, image, find, inspect, context, authorize, 
     writeFileSync(tmp, JSON.stringify(row),{mode:0o600,flag:'wx'})
     renameSync(tmp,file(row.id))
   }
-  function enqueue(record) {
+  const eligible = (record,user) => record && existingIds.includes(Number(record.id)) &&
+    Number(record.userId)===Number(user?.id) && !!record.clusterUuid && ready(record) &&
+    record.clusterTemplateId!=='external-capo'
+  function enqueue(record,uid) {
     const id = Number(record.id), userId = Number(record.userId)
     if (!Number.isSafeInteger(id) || id<1 || !Number.isSafeInteger(userId) || userId<1 ||
       !record.projectName || !record.clusterUuid || record.clusterTemplateId === 'external-capo' || read(id)) return
-    save({id,userId,projectName:record.projectName,clusterUuid:record.clusterUuid,state:'pending',attempt:0})
+    save({id,userId,projectName:record.projectName,clusterUuid:record.clusterUuid,state:'pending',attempt:0,...(uid?{uid}:{})})
   }
   async function reconcile(id) {
     const row = read(id)
@@ -46,11 +50,17 @@ export function portal({ root, chart, image, find, inspect, context, authorize, 
       if (!ready(live)) return
       const conn = await context(record,row.uid)
       if (row.state !== 'waiting') {
-        await deploy({connection:conn,userId:row.userId,chart,image})
+        await deploy({connection:conn,userId:row.userId,chart,image,pullSecret,allNamespaces,reconcileBinding})
         row.state = 'waiting'
         save(row)
       }
       if (!await conn.available()) throw Error('Gateway not ready')
+      const latest=await find(id)
+      if(!matches(row,latest)||invalid(latest))return save({...row,state:'stopped'})
+      const checked=await inspect(latest)
+      if(row.uid!==checked.uid)return save({...row,state:'stopped'})
+      if(!ready(checked))throw Error('Cluster not ready')
+      if(!ready(latest)&&onReady)await onReady(latest,row.uid)
       save({...row,state:'ready',next:0})
     } catch {
       row.attempt++
@@ -76,6 +86,7 @@ export function portal({ root, chart, image, find, inspect, context, authorize, 
   function decorate(user, records) {
     return records.map(record => {
       const row = read(Number(record.id))
+      if(!row&&eligible(record,user)&&user?.cloudConsoleAccess?.projects?.includes(record.projectName))return {...record,ki2Installable:true}
       if (!matches(row,record) || row.userId !== Number(user?.id) ||
         !user.cloudConsoleAccess?.projects?.includes(record.projectName)) return record
       return {...record, ki2State:row.state, ki2Console:row.state === 'ready' && ready(record)}
@@ -121,6 +132,25 @@ export function portal({ root, chart, image, find, inspect, context, authorize, 
     } catch { return res.sendStatus(503) }
   }
   function register(app,auth,legacy) {
+    app.post(base+'/install',auth,async(req,res)=>{
+      res.set('Cache-Control','no-store')
+      if(!sameOrigin(req))return res.sendStatus(403)
+      const id=Number(req.params.id)
+      if(!Number.isSafeInteger(id)||id<1||!existingIds.includes(id))return res.sendStatus(404)
+      try{
+        const code=await lock('capo-cluster:'+id,async()=>{
+          const record=await find(id)
+          if(!record||Number(record.userId)!==Number(req.user.id)||!await authorize(req,record))return 403
+          if(!eligible(record,req.user)||read(id))return 409
+          const live=await inspect(record)
+          if(!ready(live)||!live.uid)return 409
+          await audit(req,record,'install',202)
+          enqueue(record,live.uid)
+          return 202
+        })
+        return res.sendStatus(code)
+      }catch{return res.sendStatus(503)}
+    })
     const launch = handle('launch')
     app.post('/api/magnum/clusters/:id/console-launch',auth,(req,res) =>
       read(Number(req.params.id)) ? launch(req,res) : legacy(req,res))

@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: KI² operations gateway
-  version: 0.1.0-alpha.3
+  version: 0.1.0-alpha.4
 paths:
   /api/operations:
     post:
@@ -53,12 +53,12 @@ paths:
             enum: [pods, services, persistentvolumeclaims, deployments, statefulsets, daemonsets, replicasets, jobs, cronjobs, ingresses, networkpolicies, configmaps, serviceaccounts, resourcequotas, namespaces, nodes, persistentvolumes, storageclasses]
         - name: namespace
           in: query
-          description: Required except for nodes, namespaces, persistentvolumes and storageclasses where it must be omitted.
+          description: Omit or leave blank to list across namespaces. Cluster-scoped resources do not accept a named namespace.
           required: false
           schema: {type: string, maxLength: 63}
       responses:
         '200':
-          description: At most 100 name and phase pairs
+          description: Up to 100 resources. Cross-namespace results include the namespace.
           content:
             application/json:
               schema:
@@ -71,6 +71,7 @@ paths:
                       type: object
                       properties:
                         name: {type: string}
+                        namespace: {type: string}
                         phase: {type: string}
         '400': {description: Invalid namespace}
         '401': {description: Authentication required}

@@ -35,8 +35,10 @@ export function portalClient(connection, userId) {
 }
 
 // Rebuild a minimal kubeconfig. Never pass source plugins, paths or proxy settings to Helm.
-export async function install({ connection, userId, image, chart, execute = run }) {
+export async function install({ connection, userId, image, chart, execute = run, pullSecret = "", allNamespaces = false, reconcileBinding = false }) {
   if (!imageOK(image) || !Number.isSafeInteger(userId) || userId < 1 || !isAbsolute(chart)) throw Error('Invalid release')
+  if(pullSecret&&!/^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$/.test(pullSecret))throw Error('Invalid pull secret')
+  if(typeof allNamespaces!=='boolean'||typeof reconcileBinding!=='boolean')throw Error('Invalid access policy')
   const { server, ca, cert, key } = connection
   const data = b => b.toString('base64')
   const config = { apiVersion:'v1', kind:'Config', 'current-context':'ki2',
@@ -49,6 +51,8 @@ export async function install({ connection, userId, image, chart, execute = run 
     await writeFile(file, JSON.stringify(config), {mode:0o600,flag:'wx'})
     await execute('helm', ['upgrade','--install','ki2-console',chart,'--namespace','ki2-system','--create-namespace',
       '--kubeconfig',file,'--set-string','image='+image,'--set-string','terminalLab.userId='+userId,
+      '--set-string','registry.pullSecret='+pullSecret,'--set','terminalLab.allNamespaces='+allNamespaces,
+      '--set','terminalLab.reconcileBinding='+reconcileBinding,
       '--rollback-on-failure','--wait','--timeout','3m','--history-max','3'], {
       timeout:240000, windowsHide:true, env:{ PATH:process.env.PATH, HOME:dir, HELM_PLUGINS:join(dir,'plugins'),
         ...(process.platform === 'win32' ? { SystemRoot:process.env.SystemRoot, TEMP:dir, USERPROFILE:dir } : {}) }

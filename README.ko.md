@@ -1,6 +1,6 @@
 # KI² Console
 
-멀티 클러스터와 배포 흐름을 체험하는 데모, 실제 Kubernetes 자원 18종을 관리하는 API, 선언형 설치용 Operator가 들어 있습니다. 현재 단계는 **0.1.0-alpha.3**입니다.
+멀티 클러스터와 배포 흐름을 체험하는 데모, 실제 Kubernetes 자원 18종을 관리하는 API, 선언형 설치용 Operator가 들어 있습니다. 현재 단계는 **0.1.0-alpha.4**입니다.
 
 ## 데모 시작
 
@@ -16,4 +16,4 @@ Node.js 22 이상에서 `npm ci --ignore-scripts` 후 `npm run demo` 실행 후 
 
 [배포 가이드](docs/deployment.md)에 따라 운영 서버와 Operator를 별도로 검증합니다. 데모와 실제 서버는 서로 다른 진입점을 사용합니다. Kubernetes RBAC에 따라 자원 변경, 로그·웹 터미널, Deployment 제어와 Helm 관리를 사용할 수 있습니다. 로그인 프록시와 Kubernetes OIDC 설정은 운영 환경에서 제공합니다.
 
-[터미널랩 SSO 및 자동 설치](docs/portal-alpha2.md) · [릴리스 안내](docs/releases/v0.1.0-alpha.3.md) · [검증](docs/testing.md) · [업로드 준비](docs/publishing.md) · [남은 범위](ROADMAP.md)
+[터미널랩 SSO 및 자동 설치](docs/portal-alpha2.md) · [릴리스 안내](docs/releases/v0.1.0-alpha.4.md) · [검증](docs/testing.md) · [업로드 준비](docs/publishing.md) · [남은 범위](ROADMAP.md)

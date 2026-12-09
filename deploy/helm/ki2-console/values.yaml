@@ -1,6 +1,15 @@
-image: registry.example.invalid/ki2/console:0.1.0-alpha.3
+image: registry.example.invalid/ki2/console:0.1.0-alpha.4
 createInstance: true
 replicas: 1
 terminalLab:
   userId: ""
   namespace: default
+  allNamespaces: false
+  reconcileBinding: false
+registry:
+  pullSecret: ""
+  externalSecret:
+    enabled: false
+    store: ""
+    key: ""
+    refreshInterval: "1h"

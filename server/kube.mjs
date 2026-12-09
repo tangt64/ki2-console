@@ -46,8 +46,10 @@ export const resources = {
 export async function listResources(call, resource, namespace) {
   if (!Object.hasOwn(resources, resource)) return [404, {error:'resource'}]
   const [group, describe, global] = resources[resource]
-  if (global ? namespace != null : !nsOK(namespace)) return [400, {error:'namespace'}]
-  const resourceAttributes = {group, resource, verb:'list', ...(global ? {} : {namespace})}
+  if (typeof namespace === 'string') namespace = namespace.trim()
+  const scoped = namespace != null && namespace !== ''
+  if (scoped && (global || !nsOK(namespace))) return [400, {error:'namespace'}]
+  const resourceAttributes = {group, resource, verb:'list', ...(scoped ? {namespace} : {})}
   const auth = await call('/apis/authorization.k8s.io/v1/selfsubjectaccessreviews', 'POST', {
     apiVersion:'authorization.k8s.io/v1', kind:'SelfSubjectAccessReview', spec:{resourceAttributes}
   })
@@ -56,10 +58,10 @@ export async function listResources(call, resource, namespace) {
   if (![200,201].includes(auth.status) || check?.allowed !== true || check.denied || check.evaluationError)
     return [403,{error:'denied'}]
   const base = group ? '/apis/'+group+'/v1' : '/api/v1'
-  const scope = global ? '' : '/namespaces/'+namespace
+  const scope = !scoped ? '' : '/namespaces/'+namespace
   const list = await call(base+scope+'/'+resource+'?limit=100')
   if (list.status !== 200) return [[401,403,404].includes(list.status)?list.status:502,{error:'list failed'}]
-  const items = list.data.items.slice(0,100).map(p => ({name:p.metadata.name,phase:String(describe(p))}))
+  const items = list.data.items.slice(0,100).map(p => ({name:p.metadata.name,...(!global && !scoped ? {namespace:p.metadata.namespace} : {}),phase:String(describe(p))}))
   return [200,{items,truncated:!!list.data.metadata?.continue || list.data.items.length > 100}]
 }
 

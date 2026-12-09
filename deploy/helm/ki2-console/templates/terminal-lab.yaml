@@ -1,14 +1,22 @@
-{{- if .Values.terminalLab.userId }}
-{{- if not (regexMatch "^[1-9][0-9]*$" (toString .Values.terminalLab.userId)) }}{{ fail "invalid portal user ID" }}{{ end }}
-{{- if not (regexMatch "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$" .Values.terminalLab.namespace) }}{{ fail "invalid namespace" }}{{ end }}
+{{- if or (not (kindIs "bool" .Values.terminalLab.allNamespaces)) (not (kindIs "bool" .Values.terminalLab.reconcileBinding)) }}{{ fail "boolean required" }}{{ end -}}
+{{- $u := toString .Values.terminalLab.userId -}}
+{{- $ns := .Values.terminalLab.namespace -}}
+{{- $all := .Values.terminalLab.allNamespaces -}}
+{{- $name := "ki2-portal-reader" -}}
+{{- if $all }}{{ $name = printf "ki2-reader-%s-%s" .Release.Namespace .Release.Name | trunc 63 | trimSuffix "-" }}{{ end -}}
+{{- if $u }}
+{{- if not (regexMatch "^[1-9][0-9]*$" $u) }}{{ fail "invalid portal user ID" }}{{ end }}
+{{- if not (regexMatch "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$" $ns) }}{{ fail "invalid namespace" }}{{ end }}
 apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
+kind: {{ ternary "ClusterRole" "Role" $all }}
 metadata:
-  name: ki2-portal-reader
-  namespace: {{ .Values.terminalLab.namespace | quote }}
+  name: {{ $name }}
+  {{- if not $all }}
+  namespace: {{ $ns | quote }}
+  {{- end }}
 rules:
   - apiGroups: [""]
-    resources: [pods, services, persistentvolumeclaims, serviceaccounts, resourcequotas]
+    resources: [pods, services, persistentvolumeclaims, serviceaccounts, resourcequotas{{ if $all }}, namespaces, configmaps{{ end }}]
     verbs: [list]
   - apiGroups: [apps]
     resources: [deployments, statefulsets, daemonsets, replicasets]
@@ -21,16 +29,56 @@ rules:
     verbs: [list]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
+kind: {{ ternary "ClusterRoleBinding" "RoleBinding" $all }}
 metadata:
-  name: ki2-portal-reader
-  namespace: {{ .Values.terminalLab.namespace | quote }}
+  name: {{ $name }}
+  {{- if not $all }}
+  namespace: {{ $ns | quote }}
+  {{- end }}
+  labels:
+    app.kubernetes.io/managed-by: Helm
+    console.ki2.example/access: {{ .Release.Name | quote }}
 subjects:
   - kind: User
     apiGroup: rbac.authorization.k8s.io
-    name: {{ printf "ki2:terminal-lab:%v" .Values.terminalLab.userId | quote }}
+    name: {{ printf "ki2:terminal-lab:%s" $u | quote }}
 roleRef:
-  kind: Role
-  name: ki2-portal-reader
+  kind: {{ ternary "ClusterRole" "Role" $all }}
+  name: {{ $name }}
   apiGroup: rbac.authorization.k8s.io
+{{- if .Values.terminalLab.reconcileBinding }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: {{ ternary "ClusterRole" "Role" $all }}
+metadata:
+  name: {{ $name }}-sync
+  {{- if not $all }}
+  namespace: {{ $ns | quote }}
+  {{- end }}
+rules:
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [{{ ternary "clusterrolebindings" "rolebindings" $all }}]
+    resourceNames: [{{ $name }}]
+    verbs: [get, patch]
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [{{ ternary "clusterroles" "roles" $all }}]
+    resourceNames: [{{ $name }}]
+    verbs: [bind]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: {{ ternary "ClusterRoleBinding" "RoleBinding" $all }}
+metadata:
+  name: {{ $name }}-sync
+  {{- if not $all }}
+  namespace: {{ $ns | quote }}
+  {{- end }}
+subjects:
+  - kind: ServiceAccount
+    name: ki2-operator
+    namespace: {{ .Release.Namespace }}
+roleRef:
+  kind: {{ ternary "ClusterRole" "Role" $all }}
+  name: {{ $name }}-sync
+  apiGroup: rbac.authorization.k8s.io
+{{- end }}
 {{- end }}

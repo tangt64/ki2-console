@@ -1,14 +1,18 @@
 import {readFileSync} from 'node:fs'
 import {setTimeout as pause} from 'node:timers/promises'
 import {client,nsOK} from '../server/kube.mjs'
+import {syncBinding} from './access.mjs'
 import {reconcile} from './reconcile.mjs'
 const sa='/var/run/secrets/kubernetes.io/serviceaccount/'
-const config={namespace:readFileSync(sa+'namespace','utf8').trim(),image:process.env.CONSOLE_IMAGE}
+const config={namespace:readFileSync(sa+'namespace','utf8').trim(),image:process.env.CONSOLE_IMAGE,
+  pullSecret:process.env.KI2_PULL_SECRET,release:process.env.KI2_RELEASE,userId:process.env.KI2_BIND_USER,
+  accessNamespace:process.env.KI2_ACCESS_NAMESPACE,allNamespaces:process.env.KI2_ALL_NAMESPACES==='true'}
 if(!nsOK(config.namespace)||!config.image)throw Error('missing configuration')
 const call=client('https://kubernetes.default.svc',sa+'ca.crt',()=>readFileSync(sa+'token','utf8').trim())
 const path='/apis/console.ki2.example/v1alpha1/namespaces/'+config.namespace+'/ki2consoles'
 while(true){
   try{
+    try{await syncBinding(call,config)}catch(e){console.error('access',e.message)}
     const res=await call(path)
     if(res.status!==200)throw Error('list HTTP '+res.status)
     for(const cr of res.data.items){

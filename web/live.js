@@ -1,7 +1,11 @@
 const $=s=>document.querySelector(s)
 const kind=$('#kind'), ns=$('#ns'), list=$('#items'), editor=$('#editor'), yaml=$('textarea'), notice=$('#notice'), dlg=$('#diff')
 const names='Pods Deployments StatefulSets DaemonSets ReplicaSets Jobs CronJobs Services Ingresses NetworkPolicies PersistentVolumeClaims ConfigMaps ServiceAccounts ResourceQuotas Namespaces Nodes PersistentVolumes StorageClasses'.split(' ')
-for(const name of names)kind.add(new Option(name,name.toLowerCase()))
+kind.add(new Option('전체 자원','all'))
+for(const name of names){
+ kind.add(new Option(name,name.toLowerCase()))
+ $('#createKind').add(new Option(name,name.toLowerCase()))
+}
 let helm=false, draft, ticket, connection, term, generation=0, charts=[], activePod
 const message=(s,bad=false)=>{notice.textContent=s;notice.className=bad?'bad':'';if(bad)notice.scrollIntoView({block:'nearest'})}
 function run(fn){return async()=>{try{await fn()}catch(e){message(e.message,true)}}}
@@ -12,15 +16,181 @@ function button(text,fn,cls=''){
 }
 function row(label,...buttons){
   const li=document.createElement('li'),span=document.createElement('span')
-  span.textContent=label;li.append(span,...buttons);list.append(li)
+  li.className='release';li.dataset.filter=label.toLowerCase();span.textContent=label;li.append(span,...buttons);list.append(li)
 }
+const groups=[
+ ['실행 자원 (Workloads)',names.slice(0,7),'M2 6l8-4 8 4-8 4z M2 6v9l8 4 8-4V6M10 10v9'],
+ ['네트워크',[names[7],names[8],names[9]],'M10 6v5M4 14v-3h12v3M7 2h6v4H7zM1 14h6v4H1zM13 14h6v4h-6z'],
+ ['스토리지',[names[16],names[10],names[17]],'M2 3h16v6H2zM2 12h16v6H2zM5 6h2M5 15h2'],
+ ['설정 및 Secret',names.slice(11,13),'M2 5h5m4 0h7M2 15h8m4 0h4M7 3h4v4H7zM10 13h4v4h-4z'],
+ ['클러스터 관리',[names[15],names[14],names[13]],'M2 3h6v6H2zM12 3h6v6h-6zM2 12h6v6H2zM12 12h6v6h-6z']
+]
+const menus=new Map()
+for(const [label,kinds,path] of groups){
+ const group=document.createElement('details'),summary=document.createElement('summary')
+ summary.innerHTML='<svg viewBox="0 0 20 21" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="'+path+'"/></svg>'
+ summary.append(label);group.append(summary);$('#nav').append(group)
+ for(const title of kinds){
+  const key=title.toLowerCase()
+  const item=button(title,()=>{kind.value=key;mode(false);collapse();return refresh()})
+  group.append(item);menus.set(key,{group,item,label})
+ }
+}
+function collapse(){$('#sidebar').classList.remove('open');$('#toggle').setAttribute('aria-expanded','false')}
+$('#toggle').onclick=()=>$('#toggle').setAttribute('aria-expanded',String($('#sidebar').classList.toggle('open')))
+function heading(){
+ for(const [key,{item}] of menus)item.classList.toggle('active',!helm&&key===kind.value)
+ const {group,label}=menus.get(kind.value)||{label:'자원 관리'}
+ $('#resources').classList.toggle('active',!helm&&!group)
+ if(!helm&&group)group.open=true
+ if(!group)$('#nav details').open=true
+ $('#page').textContent=helm?'Helm 관리':kind.selectedOptions[0].text
+ $('#crumb').textContent=(helm?'릴리스':label)+'  /  '+(ns.disabled?'클러스터 범위':ns.value.trim()||'전체 네임스페이스')
+ $('#columns').hidden=helm
+ $('#all').hidden=ns.disabled||helm
+ $('#kindLabel').hidden=helm
+ ns.placeholder=helm?'릴리스 네임스페이스':'전체 네임스페이스'
+}
+function empty(title,desc){
+ const strong=document.createElement('strong');strong.textContent=title
+ $('#blank').replaceChildren(strong,desc);$('#blank').hidden=false
+}
+function filter(){
+ const q=$('#search').value.trim().toLowerCase()
+ let count=0
+ for(const li of list.children){li.hidden=!li.dataset.filter.includes(q);if(!li.hidden)count++}
+ $('#blank').hidden=true
+ if(!count)empty(q?'검색 결과가 없습니다.':'표시할 자원이 없습니다.',q?'검색어를 바꿔 보세요.':'조회 범위와 자원 종류를 확인하세요.')
+ if(!notice.classList.contains('bad'))message((q?count+' / ':'')+list.children.length+'개'+(list.dataset.note||''))
+}
+function resourceRow(x,b,actions){
+ const li=document.createElement('li'),title=document.createElement('strong'),space=document.createElement('span'),phase=document.createElement('span'),buttons=document.createElement('div')
+ title.textContent=x.name;space.textContent=b.namespace||'—';space.className='space'
+ phase.textContent=x.phase
+ const replicas=/^(\d+)\/(\d+)$/.exec(x.phase)
+ const good=['Running','Ready','Bound','Active','Succeeded','Complete'].includes(x.phase)||(replicas&&replicas[1]===replicas[2])
+ phase.className='phase'+(good?' good':replicas||/Pending|Failed|NotReady|Error/.test(x.phase)?' warn':'')
+ buttons.className='actions';buttons.append(...actions)
+ if(kind.value==='all'){
+  const type=document.createElement('small')
+  type.className='type';type.textContent=menus.get(b.resource).item.textContent
+  title.prepend(type)
+ }
+ li.dataset.filter=[b.resource,x.name,b.namespace,x.phase].join(' ').toLowerCase()
+ li.append(title,space,phase,buttons);list.append(li)
+}
+const valid=s=>/^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$/.test(s)
+function targetNamespace(){
+ if(ns.disabled)return undefined
+ const target=ns.value.trim()||prompt('작업할 네임스페이스를 입력하세요.')?.trim()
+ if(!target||!valid(target))throw Error('작업할 네임스페이스를 지정하세요.')
+ return target
+}
+const known=new Set()
+function remember(values){
+ for(const name of values)if(name&&valid(name)&&!known.has(name)){known.add(name);$('#spaces').append(new Option(name,name))}
+}
+const globalKinds=new Set(['namespaces','nodes','persistentvolumes','storageclasses'])
+let listController,namespacePage
+function namespaceList(){
+ return namespacePage??=getList('namespaces')
+}
+async function combined(space,g){
+ const keys=names.map(n=>n.toLowerCase()).filter(k=>!space||!globalKinds.has(k))
+ const queue=keys.slice(),denied=[],failed=[],partial=[],limited=[]
+ const summary=new Map()
+ const overview=$('#overview')
+ function updateSummary(){
+  overview.replaceChildren()
+  for(const key of ['pods','deployments','services','persistentvolumeclaims']){
+   const data=summary.get(key)
+   if(!data)continue
+   const card=button(menus.get(key).item.textContent,()=>menus.get(key).item.click())
+   const n=document.createElement('strong'),detail=document.createElement('small')
+   n.textContent=data.items.length+(data.truncated?'+':'')
+   const active=data.items.filter(x=>['Running','Bound'].includes(x.phase)||/^(\d+)\/\1$/.test(x.phase)).length
+   detail.textContent=key==='services'?'서비스 목록 보기':(key==='pods'?'실행 중 ':key==='deployments'?'준비 완료 ':'연결 완료 ')+active+'개'
+   card.append(n,detail);overview.append(card)
+  }
+  overview.hidden=!overview.childElementCount
+ }
+ let done=0
+ async function worker(){
+  while(queue.length&&generation===g){
+   const key=queue.shift(),global=globalKinds.has(key),label=menus.get(key).item.textContent
+   try{
+    const page=key==='namespaces'?await namespaceList():await inventory(key,space,global,g)
+    if(g!==generation)return
+    if(page.partial)partial.push(label)
+    if(page.truncated)limited.push(label)
+    renderPage(key,space,global,page,g)
+    summary.set(key,page);updateSummary()
+   }catch(e){
+    if(g!==generation)return
+    if(e.status===401){listController.abort();queue.length=0;throw e}
+    if(e.status===403)denied.push(label)
+    else failed.push(label)
+   }
+   done++
+   list.dataset.note=' · '+done+' / '+keys.length+'종 조회 중'
+   filter()
+   $('#blank').hidden=true
+  }
+ }
+ await Promise.all([worker(),worker()])
+ if(g!==generation)return
+ const problems=[]
+ if(denied.length)problems.push('권한 없음: '+denied.join(', '))
+ if(failed.length)problems.push('조회 실패: '+failed.join(', '))
+ if(partial.length)problems.push('일부 범위만 조회: '+partial.join(', '))
+ if(limited.length)problems.push('표시 한도 초과: '+limited.join(', '))
+ $('#scopeNote').textContent=problems.join('  ·  ')
+ $('#scopeNote').hidden=!problems.length
+ list.dataset.note=' · '+(done-denied.length-failed.length)+' / '+keys.length+'종 조회 완료'
+ filter()
+ if(!list.children.length&&problems.length)empty('조회 가능한 자원이 없습니다.','권한과 조회 범위를 확인하세요.')
+}
+
+async function getList(resource,space){
+ const r=await fetch('./api/v1/'+resource+(space?'?namespace='+encodeURIComponent(space):''),{cache:'no-store',signal:listController.signal})
+ if(!r.ok)throw Object.assign(Error(({400:'네임스페이스를 확인하세요.',401:'다시 로그인하세요.',403:'조회 권한이 없습니다. 네임스페이스를 지정해 보세요.'})[r.status]||'조회 실패'),{status:r.status})
+ return r.json()
+}
+async function inventory(resource,space,global,g){
+ try{
+  if(!space&&!global&&document.body.dataset.listApi==='scoped')throw Object.assign(Error('scoped'),{status:400})
+  return await getList(resource,space)
+ }
+ catch(err){
+  // Older portal builds require an explicit namespace. Keep each request under the signed-in identity.
+  if(space||global||![400,403].includes(err.status))throw err
+  let namespaces
+  try{namespaces=await namespaceList()}catch(e){if(e.status!==403)throw e;namespaces={items:[...new Set(['default',...known])].map(name=>({name})),truncated:true}}
+  if(g!==generation)return
+  const result={items:[],truncated:namespaces.truncated,partial:err.status===403||namespaces.truncated}
+  remember(namespaces.items.map(x=>x.name))
+  let permitted=0
+  for(let i=0;i<namespaces.items.length;i+=3){
+   if(g!==generation)return result
+   const pages=await Promise.all(namespaces.items.slice(i,i+3).map(async({name})=>{
+    if(!valid(name))throw Error('네임스페이스 응답을 확인하세요.')
+    try{const page=await getList(resource,name);permitted++;result.truncated||=page.truncated;return page.items.map(x=>({...x,namespace:name}))}
+    catch(e){if(e.status!==403)throw e;result.partial=true;return []}
+   }))
+   result.items.push(...pages.flat())
+  }
+  if(!permitted)throw Object.assign(Error('조회 권한이 없습니다. 네임스페이스를 지정해 보세요.'),{status:403})
+  return result
+ }
+}
+
 async function api(body) {
   const response=await fetch('./api/operations',{method:'POST',headers:{'Content-Type':'application/json','X-KI2-Action':'1'},body:JSON.stringify(body),cache:'no-store'})
   const data=await response.json().catch(()=>({}))
   if(!response.ok)throw Error(data.error||data.message||'요청 실패 · '+response.status)
   return data
 }
-function scope(name){return {resource:kind.value,namespace:ns.disabled?undefined:ns.value,name}}
+function scope(name){return {resource:kind.value,namespace:ns.disabled?undefined:ns.value.trim(),name}}
 function highlight(el,text,other,fallback){
   el.replaceChildren()
   const counts=new Map()
@@ -80,21 +250,27 @@ bind('preview',()=>compare({...draft,[draft.chart?'values':'yaml']:yaml.value}))
 yaml.onkeydown=e=>{
   if(e.key==='Tab'){e.preventDefault();yaml.setRangeText('  ',yaml.selectionStart,yaml.selectionEnd,'end')}
 }
+bind('dismissKind',()=>$('#chooseKind').close())
+bind('startKind',()=>{
+ $('#chooseKind').close();kind.value=$('#createKind').value;mode(false);create()
+})
 function create(){
+  if(kind.value==='all')return $('#chooseKind').showModal()
+  const namespace=targetNamespace()
   const name=kind.selectedOptions[0].text.slice(0,-1).replace('Policie','Policy').replace('Ingresse','Ingress').replace('StorageClasse','StorageClass')
   const version=({Deployment:'apps/v1',ReplicaSet:'apps/v1',StatefulSet:'apps/v1',DaemonSet:'apps/v1',Job:'batch/v1',CronJob:'batch/v1',Ingress:'networking.k8s.io/v1',NetworkPolicy:'networking.k8s.io/v1',StorageClass:'storage.k8s.io/v1'})[name]||'v1'
-  const template='apiVersion: '+version+'\nkind: '+name+'\nmetadata:\n  name: example\n'+(ns.disabled?'':'  namespace: '+ns.value+'\n')
+  const template='apiVersion: '+version+'\nkind: '+name+'\nmetadata:\n  name: example\n'+(ns.disabled?'':'  namespace: '+namespace+'\n')
   const next=({ConfigMap:'data:\n  message: hello',Pod:'spec:\n  containers:\n    - name: web\n      image: nginx:stable-alpine',Deployment:'spec:\n  replicas: 1\n  selector:\n    matchLabels: {app: example}\n  template:\n    metadata:\n      labels: {app: example}\n    spec:\n      containers:\n        - name: web\n          image: nginx:stable-alpine',Service:'spec:\n  selector: {app: example}\n  ports:\n    - port: 80',Namespace:'',ServiceAccount:''})[name]??'spec: {}'
-  edit({...scope(),action:'create'},'YAML Studio · '+name+' 생성',template+next+'\n')
+  edit({...scope(),namespace,action:'create'},'YAML Studio · '+name+' 생성',template+next+'\n')
 }
 bind('new',create)
 bind('studio',()=>{if(helm)mode(false);create()})
 function mode(on){
-  helm=on;$('#charts').hidden=!on;$('#kindLabel').hidden=on;$('#new').hidden=on
+  clearTimeout(timer);timer=null;collapse();helm=on;$('#charts').hidden=!on;$('#kindLabel').hidden=on;$('#new').hidden=on
   $('#helm').classList.toggle('active',on);$('#resources').classList.toggle('active',!on)
   reset()
 }
-bind('resources',()=>{mode(false);return refresh()})
+bind('resources',()=>{kind.value='all';mode(false);return refresh()})
 bind('helm',()=>{mode(true);return refresh()})
 async function chooseRevision(b,isHelm){
   const r=await api({...b,action:isHelm?'history':'revisions'})
@@ -104,11 +280,12 @@ async function chooseRevision(b,isHelm){
   if(revision)await compare({...b,action:isHelm?'helmRollback':'rollback',revision})
 }
 function chartEdit(chart,name){
+  const namespace=targetNamespace()
   const release=name||prompt('릴리스 이름',chart.id)
-  if(release)edit({namespace:ns.value,action:name?'upgrade':'install',chart:chart.id,name:release},'Helm · '+release+(name?' 업그레이드 · 기존 값을 교체합니다':' 설치'),chart.values)
+  if(release)edit({namespace,action:name?'upgrade':'install',chart:chart.id,name:release},'Helm · '+release+(name?' 업그레이드 · 기존 값을 교체합니다':' 설치'),chart.values)
 }
 async function refresh(){
-  reset()
+  clearTimeout(timer);timer=null;reset()
   const g=generation
   message('조회 중…')
   if(helm){
@@ -116,37 +293,48 @@ async function refresh(){
     if(g!==generation)return
     charts=c.charts
     $('#catalog').replaceChildren(...charts.map(x=>button(x.id+' · '+x.version+' · '+x.description,()=>chartEdit(x))))
-    const r=await api({action:'releases',namespace:ns.value})
+    if(!ns.value.trim())return message('릴리스를 조회하려면 네임스페이스를 선택하세요.')
+    const r=await api({action:'releases',namespace:ns.value.trim()})
     if(g!==generation)return
     for(const x of r.items){
-      const b={name:x.name,namespace:ns.value}
+      const b={name:x.name,namespace:ns.value.trim()}
       const chart=charts.find(c=>x.chart.startsWith(c.name+'-'))
       const actions=[button('이력',async()=>{const d=await api({...b,action:'history'});alert(d.items.map(i=>[i.revision,i.chart,i.status].join(' · ')).join('\n'))})]
       if(chart)actions.push(button('업그레이드',()=>chartEdit(chart,x.name)))
       row(x.name+' · '+x.chart+' · '+x.status+' · #'+x.revision,...actions,button('롤백',()=>chooseRevision(b,true)),button('삭제',()=>compare({...b,action:'uninstall'}),'danger'))
     }
-    return message('릴리스 '+r.items.length+'개')
+    return filter()
   }
-  const r=await fetch('./api/v1/'+kind.value+(ns.disabled?'':'?namespace='+encodeURIComponent(ns.value)),{cache:'no-store'})
-  if(!r.ok)throw Error(({400:'네임스페이스를 확인하세요.',401:'다시 로그인하세요.',403:'접근 권한이 없습니다.'})[r.status]||'조회 실패')
-  const data=await r.json()
+  const space=ns.disabled?'':ns.value.trim()
+  if(space&&!valid(space))throw Error('네임스페이스를 확인하세요.')
+  if(kind.value==='all')return combined(space,g)
+  let data
+  try{data=await inventory(kind.value,space,ns.disabled,g)}
+  catch(e){if(g!==generation)return;throw e}
   if(g!==generation)return
+  renderPage(kind.value,space,ns.disabled,data,g)
+  list.dataset.note=(data.partial?' · 권한이 확인된 범위만 표시':'')+(data.truncated?' · 일부 결과만 표시됨. 범위를 좁혀 보세요.':'')
+  filter()
+}
+function renderPage(resource,space,global,data,g){
+  remember(data.items.map(x=>resource==='namespaces'?x.name:x.namespace))
+  if(space)remember([space])
   for(const x of data.items){
-    const b=scope(x.name)
-    const actions=[button('YAML 수정',async()=>{const d=await api({...b,action:'read'});if(g===generation)edit({...b,action:'update'},'YAML Studio · '+x.name,d.yaml)})]
+    const b={resource,name:x.name,namespace:global?undefined:space}
+    if(!global&&!space){if(!valid(x.namespace))throw Error('자원의 네임스페이스가 누락됐습니다.');b.namespace=x.namespace}
+    const actions=[button('YAML 수정',async()=>{const d=await api({...b,action:'read'});if(g===generation)edit({...b,action:'update'},'YAML Studio · '+[b.namespace,x.name].filter(Boolean).join(' / '),d.yaml)})]
     if(b.resource==='deployments')actions.push(button('재시작',()=>compare({...b,action:'restart'})),button('스케일',()=>{
       const n=prompt('목표 복제본 수',x.phase.split('/')[1]);if(n!==null&&/^\d+$/.test(n))return compare({...b,action:'scale',replicas:Number(n)})
     }),button('롤백',()=>chooseRevision(b,false)))
     if(b.resource==='pods')actions.push(button('로그 · 터미널',async()=>{
       const info=await api({...b,action:'read'})
       if(g!==generation)return
-      disconnect();activePod=b;$('#streams').hidden=false;$('#pod').textContent=x.name
+      disconnect();activePod=b;$('#streams').hidden=false;$('#pod').textContent=b.namespace+' / '+x.name
       $('#container').replaceChildren(...info.containers.map(n=>new Option(n,n)))
       $('#streams').scrollIntoView({block:'nearest'})
     }))
-    row(x.name+' · '+x.phase,...actions,button('삭제',()=>compare({...b,action:'delete'}),'danger'))
+    resourceRow(x,b,[...actions,button('삭제',()=>compare({...b,action:'delete'}),'danger')])
   }
-  message(data.items.length+'개'+(data.truncated?' · 최대 100개 표시':''))
 }
 function disconnect(){
   if(connection?.id)api({action:'close',id:connection.id}).catch(()=>{})
@@ -189,9 +377,19 @@ bind('disconnect',()=>{disconnect();$('#streams').hidden=true;message('연결 �
 $('#container').onchange=disconnect
 window.addEventListener('pagehide',disconnect)
 function reset(){
+  listController?.abort();listController=new AbortController();namespacePage=null
+  $('#overview').hidden=true;$('#overview').replaceChildren()
+  $('#scopeNote').hidden=true
   generation++;list.replaceChildren();message('');editor.hidden=true;$('#streams').hidden=true;disconnect()
-  ns.disabled=!helm&&['namespaces','nodes','persistentvolumes','storageclasses'].includes(kind.value)
-  $('#nsLabel').hidden=ns.disabled
+  ns.disabled=!helm&&globalKinds.has(kind.value)
+  $('#nsLabel').hidden=ns.disabled;heading();$('#blank').hidden=true;list.dataset.note='';$('#search').value='';$('#catalog').replaceChildren()
 }
-kind.onchange=ns.oninput=reset
+let timer
+kind.onchange=run(refresh)
+ns.oninput=()=>{if(!helm&&!ns.value.trim())kind.value='all';reset();clearTimeout(timer);timer=setTimeout(run(refresh),380)}
+ns.onchange=()=>{if(timer){clearTimeout(timer);timer=null;run(refresh)()}}
+$('#all').onclick=()=>{ns.value='';kind.value='all';mode(false);run(refresh)()}
+$('#search').oninput=filter
 $('form').onsubmit=e=>{e.preventDefault();run(refresh)()}
+
+run(refresh)()

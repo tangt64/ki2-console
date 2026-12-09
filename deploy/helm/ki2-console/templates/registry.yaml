@@ -1,0 +1,26 @@
+{{- if .Values.registry.externalSecret.enabled }}
+{{- $registry := .Values.registry -}}
+{{- $es := $registry.externalSecret -}}
+{{- if not $registry.pullSecret }}{{ fail "registry.pullSecret required for rotation" }}{{ end }}
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: ki2-registry
+  namespace: {{ .Release.Namespace }}
+spec:
+  refreshInterval: {{ $es.refreshInterval | quote }}
+  secretStoreRef:
+    name: {{ required "SecretStore required" $es.store | quote }}
+    kind: SecretStore
+  target:
+    name: {{ $registry.pullSecret | quote }}
+    creationPolicy: Owner
+    template:
+      type: kubernetes.io/dockerconfigjson
+      data:
+        .dockerconfigjson: '{{ "{{ .dockerconfig }}" }}'
+  data:
+    - secretKey: dockerconfig
+      remoteRef:
+        key: {{ required "remote key required" $es.key | quote }}
+{{- end }}

@@ -52,6 +52,10 @@ spec:
       labels: {app: ki2-operator}
     spec:
       serviceAccountName: ki2-operator
+      {{- if .Values.registry.pullSecret }}
+      {{- if not (regexMatch "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$" .Values.registry.pullSecret) }}{{ fail "invalid pullSecret name" }}{{ end }}
+      imagePullSecrets: [{name: {{ .Values.registry.pullSecret | quote }}}]
+      {{- end }}
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000
@@ -63,6 +67,18 @@ spec:
           env:
             - name: CONSOLE_IMAGE
               value: {{ .Values.image | quote }}
+            - name: KI2_PULL_SECRET
+              value: {{ .Values.registry.pullSecret | quote }}
+            - name: KI2_RELEASE
+              value: {{ .Release.Name | quote }}
+            - name: KI2_ACCESS_NAMESPACE
+              value: {{ .Values.terminalLab.namespace | quote }}
+            - name: KI2_ALL_NAMESPACES
+              value: {{ .Values.terminalLab.allNamespaces | quote }}
+            {{- if and .Values.terminalLab.reconcileBinding .Values.terminalLab.userId }}
+            - name: KI2_BIND_USER
+              value: {{ .Values.terminalLab.userId | quote }}
+            {{- end }}
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
