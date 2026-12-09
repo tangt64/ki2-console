@@ -1,0 +1,40 @@
+openapi: 3.0.3
+info:
+  title: KI² read-only gateway
+  version: 0.1.0-alpha.1
+paths:
+  /healthz:
+    get:
+      responses:
+        '200': {description: Process mode and liveness}
+  /api/v1/pods:
+    get:
+      security: [{userToken: []}]
+      parameters:
+        - name: namespace
+          in: query
+          required: true
+          schema: {type: string, maxLength: 63}
+      responses:
+        '200':
+          description: At most 100 name and phase pairs
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  truncated: {type: boolean}
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name: {type: string}
+                        phase: {type: string}
+        '400': {description: Invalid namespace}
+        '401': {description: Authentication required}
+        '403': {description: Forbidden}
+        '502': {description: Upstream or audit failure}
+components:
+  securitySchemes:
+    userToken: {type: http, scheme: bearer}

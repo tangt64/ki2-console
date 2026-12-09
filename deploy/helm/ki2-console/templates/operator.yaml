@@ -1,0 +1,82 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ki2-operator
+  namespace: {{ .Release.Namespace }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: ki2-operator
+  namespace: {{ .Release.Namespace }}
+rules:
+  - apiGroups: ["console.ki2.example"]
+    resources: [ki2consoles]
+    verbs: [get, list]
+  - apiGroups: ["console.ki2.example"]
+    resources: [ki2consoles/status]
+    verbs: [patch]
+  - apiGroups: ["apps"]
+    resources: [deployments]
+    verbs: [get, create, patch]
+  - apiGroups: [""]
+    resources: [services]
+    verbs: [get, create, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: ki2-operator
+  namespace: {{ .Release.Namespace }}
+subjects:
+  - kind: ServiceAccount
+    name: ki2-operator
+    namespace: {{ .Release.Namespace }}
+roleRef:
+  kind: Role
+  name: ki2-operator
+  apiGroup: rbac.authorization.k8s.io
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ki2-operator
+  namespace: {{ .Release.Namespace }}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: ki2-operator}
+  template:
+    metadata:
+      labels: {app: ki2-operator}
+    spec:
+      serviceAccountName: ki2-operator
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: operator
+          image: {{ .Values.image | quote }}
+          command: ["node", "operator/main.mjs"]
+          env:
+            - name: CONSOLE_IMAGE
+              value: {{ .Values.image | quote }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          resources:
+            requests: {cpu: 25m, memory: 48Mi}
+            limits: {cpu: 500m, memory: 256Mi}
+{{- if .Values.createInstance }}
+---
+apiVersion: console.ki2.example/v1alpha1
+kind: KI2Console
+metadata:
+  name: ki2-web
+  namespace: {{ .Release.Namespace }}
+spec:
+  replicas: {{ .Values.replicas }}
+{{- end }}

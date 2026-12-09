@@ -1,0 +1,7 @@
+apiVersion: console.ki2.example/v1alpha1
+kind: KI2Console
+metadata:
+  name: ki2-demo
+  namespace: ki2-system
+spec:
+  replicas: 1

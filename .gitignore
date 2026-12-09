@@ -1,0 +1,17 @@
+node_modules/
+.env*
+!.env.example
+*.pem
+*.key
+*.p12
+*.kubeconfig
+kubeconfig*
+secrets/
+data/
+dist/
+*.log
+coverage/
+.DS_Store
+*.tgz
+*.tar
+*.zip

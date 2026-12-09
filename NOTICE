@@ -1,0 +1,7 @@
+KI² Console
+The original content of this distribution is proposed for release under Apache-2.0.
+The offline demo in prototype/index.html bundles CodeMirror and js-yaml.
+CodeMirror copyright (C) 2017 by Marijn Haverbeke and others.
+js-yaml copyright (C) 2011-2015 by Vitaly Puzrin.
+Both libraries retain their MIT license text in prototype/index.html.
+External products named in the catalog are references and are not distributed here.

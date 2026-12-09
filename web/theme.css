@@ -1,0 +1,15 @@
+body{margin:0;background:#fafafa;font:14px/1.5 system-ui,sans-serif;color:#202225}
+#ki-shell{display:flex;flex-wrap:wrap;gap:9px;align-items:center;padding:9px 14px;background:#222421;color:#fff;font-size:12px}
+#ki-shell strong{color:#ffda32}#ki-shell span{flex:1;min-width:140px}
+#ki-shell button{background:#343638;color:white;padding:7px 11px;border:1px solid #64666a;border-radius:6px;cursor:pointer}
+#ki-options{flex-basis:100%;text-align:right}#ki-options label{margin-left:12px}
+#kiki-preview.ki-nocards .ov-card,#kiki-preview.ki-noevents #ki-events{display:none!important}
+body.ki-compact #kiki-preview :is(article,.xbox,.xrow,.idline){padding:6px}
+body.ki-dark{color-scheme:dark;background:#17191e;color:#eef1f5}
+body.ki-dark #kiki-preview{--paper:#1d2026;--ink:#edf1f7;--line:#434951;--muted:#c1c8d1}
+body.ki-dark #kiki-preview :is(main,article,.idbody,.idbox,.kiops,.idcards button){background:#20242a;color:#eff2f7}
+body.ki-dark #kiki-preview .kiops{--xb:#49505b;--xc:#282d34;--xt:#eef2f7}
+body.ki-dark #kiki-preview .kiops .xok{color:#7aeab2}
+body.ki-dark #kiki-preview .kiops .xbad{color:#ffada0}
+body.ki-dark #kiki-preview .CodeMirror{background:#fff;color:#222}
+@media(min-width:1300px){#kiki-preview main{padding:24px 34px}}

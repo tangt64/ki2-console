@@ -1,0 +1,8 @@
+**
+!Containerfile
+!server/
+!server/**
+!operator/
+!operator/**
+!web/
+!web/live.*
