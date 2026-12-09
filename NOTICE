@@ -5,3 +5,4 @@ CodeMirror copyright (C) 2017 by Marijn Haverbeke and others.
 js-yaml copyright (C) 2011-2015 by Vitaly Puzrin.
 Both libraries retain their MIT license text in prototype/index.html.
 External products named in the catalog are references and are not distributed here.
+Live dependencies include yaml, ws and @xterm/xterm (MIT). License texts are distributed with the installed packages. Helm is licensed under Apache-2.0.

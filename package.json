@@ -1,6 +1,6 @@
 {
   "name": "ki2-console",
-  "version": "0.1.0-alpha.2",
+  "version": "0.1.0-alpha.3",
   "private": true,
   "type": "module",
   "license": "Apache-2.0",
@@ -14,5 +14,10 @@
     "operator": "node operator/main.mjs",
     "offline": "node tools/offline.mjs",
     "check": "npm test && helm lint deploy/helm/ki2-console"
+  },
+  "dependencies": {
+    "@xterm/xterm": "5.5.0",
+    "ws": "8.21.0",
+    "yaml": "2.8.3"
   }
 }

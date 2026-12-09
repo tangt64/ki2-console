@@ -1,8 +1,42 @@
 openapi: 3.0.3
 info:
-  title: KI² read-only gateway
-  version: 0.1.0-alpha.2
+  title: KI² operations gateway
+  version: 0.1.0-alpha.3
 paths:
+  /api/operations:
+    post:
+      summary: Preview, confirm, inspect or stream under the current identity
+      security: [{userToken: []}]
+      parameters:
+        - {in: header, name: X-KI2-Action, required: true, schema: {type: string, enum: ['1']}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action: {type: string, enum: [read, create, update, delete, restart, scale, revisions, rollback, confirm, log, exec, poll, close, catalog, releases, history, install, upgrade, helmRollback, uninstall, audit]}
+                namespace: {type: string}
+                resource: {type: string}
+                name: {type: string}
+                yaml: {type: string}
+                ticket: {type: string}
+                container: {type: string}
+                replicas: {type: integer}
+                revision: {type: string}
+                values: {type: string}
+                chart: {type: string}
+                id: {type: string}
+                input: {type: string}
+      responses:
+        '200': {description: Action result or preview with a single-use ticket valid for 120 seconds}
+        '400': {description: Invalid request}
+        '401': {description: Login required}
+        '403': {description: Denied}
+        '409': {description: Stale version or ticket}
+        '422': {description: Invalid manifest or upstream operation failure}
   /healthz:
     get:
       responses:

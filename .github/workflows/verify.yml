@@ -12,6 +12,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - run: npm ci --ignore-scripts
       - run: npm test
       - run: helm lint deploy/helm/ki2-console
       - run: helm template ki2 deploy/helm/ki2-console --include-crds -n ki2-system > /dev/null

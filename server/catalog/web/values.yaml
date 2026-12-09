@@ -1,0 +1,2 @@
+image: nginx:stable-alpine
+replicas: 1

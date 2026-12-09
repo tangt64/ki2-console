@@ -5,7 +5,8 @@ export function client(origin,caPath,token) {
   if(url.protocol!=='https:'||url.username||url.password||url.pathname!=='/'||url.search||url.hash)throw Error('HTTPS origin required')
   const ca=caPath?readFileSync(caPath):undefined
   return (path,method='GET',body,contentType='application/json')=>new Promise((resolve,reject)=>{
-    const req=https.request({hostname:url.hostname,port:url.port||443,path,ca,method,headers:{authorization:'Bearer '+token(),'content-type':contentType,accept:'application/json'}},res=>{
+    const payload=body===undefined?undefined:Buffer.from(JSON.stringify(body))
+    const req=https.request({hostname:url.hostname,port:url.port||443,path,ca,method,headers:{...(payload?{'content-length':payload.length}:{}),authorization:'Bearer '+token(),'content-type':contentType,accept:'application/json'}},res=>{
       let size=0;const parts=[]
       res.on('error',reject)
       res.on('data',chunk=>{if((size+=chunk.length)>8388608)res.destroy(Error('response too large'));else parts.push(chunk)})
@@ -13,7 +14,7 @@ export function client(origin,caPath,token) {
     })
     req.setTimeout(10000,()=>req.destroy(Error('timeout')))
     req.on('error',reject)
-    req.end(body?JSON.stringify(body):undefined)
+    req.end(payload)
   })
 }
 export const nsOK=s=>typeof s==='string'&&/^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$/.test(s)

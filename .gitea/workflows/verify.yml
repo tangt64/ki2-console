@@ -7,5 +7,5 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - run: node --version && npm test
+      - run: npm ci --ignore-scripts && npm test
       - run: helm lint deploy/helm/ki2-console

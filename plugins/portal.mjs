@@ -1,3 +1,5 @@
+import {operate} from '../server/operations.mjs'
+import {sameOrigin,xterm} from '../server/assets.mjs'
 import { mkdirSync, readdirSync, readFileSync, writeFileSync, renameSync } from 'node:fs'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -95,6 +97,17 @@ export function portal({ root, chart, image, find, inspect, context, authorize, 
         await audit(req,record,'launch',303)
         return res.redirect(303,base.replace(':id',String(id))+'/')
       }
+      if (action === 'ops') {
+        if(!sameOrigin(req))return res.sendStatus(403)
+        const local=['poll','close','audit','catalog'].includes(req.body?.action)
+        const conn=local?null:await context(record,row.uid)
+        const transport={...conn,headers:{'Impersonate-User':'ki2:terminal-lab:'+row.userId}}
+        const actor=JSON.stringify([id,row.uid,row.userId,req.sessionID])
+        const [status,data]=await operate({actor,transport,call:local?null:client(conn,row.userId),
+          audit:e=>audit(req,record,e.action,e.status,e.namespace,e)},req.body)
+        return res.status(status).json(data)
+      }
+      if(action==='css'||action==='xterm')return res.type(action==='css'?'css':'js').send(xterm(action==='css'))
       if (action === 'list') {
         const kind = req.params.resource
         if (!Object.hasOwn(resources,kind)) return res.sendStatus(404)
@@ -111,6 +124,9 @@ export function portal({ root, chart, image, find, inspect, context, authorize, 
     const launch = handle('launch')
     app.post('/api/magnum/clusters/:id/console-launch',auth,(req,res) =>
       read(Number(req.params.id)) ? launch(req,res) : legacy(req,res))
+    app.post(base+'/api/operations',auth,handle('ops'))
+    app.get(base+'/web/xterm.js',auth,handle('xterm'))
+    app.get(base+'/web/xterm.css',auth,handle('css'))
     app.get(base+'/',auth,handle('html'))
     app.get(base+'/web/live.js',auth,handle('js'))
     app.get(base+'/api/v1/:resource',auth,handle('list'))

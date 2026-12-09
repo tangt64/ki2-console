@@ -1,21 +1,44 @@
 # KI² Console
 
-멀티 클러스터와 배포 흐름을 체험하는 데모, 실제 Kubernetes 자원 18종을 조회하는 제한된 API, 선언형 설치용 Operator가 들어 있습니다. 현재 단계는 **0.1.0-alpha.2**입니다.
+**v0.1.0-alpha.3 · 평가용 사전 릴리스**
 
-[변경 이력](CHANGELOG.md) · [기여 방법](CONTRIBUTING.md) · [보안 정책](SECURITY.md)
+KI² Console은 웹에서 Kubernetes 자원을 조회하고 변경하는 관리 콘솔입니다. 터미널랩에서 로그인한 계정으로 접속하거나 인증 프록시를 통해 독립 실행할 수 있습니다.
 
-## 데모 시작
+[릴리스 안내](docs/releases/v0.1.0-alpha.3.md) · [설치 방법](docs/deployment.md) · [터미널랩 연동](docs/portal-alpha2.md) · [변경 이력](CHANGELOG.md)
 
-Node.js 22 이상에서 `npm run demo` 실행 후 http://127.0.0.1:8080 을 엽니다. 오프라인에서는 web 폴더가 함께 있는 상태로 [데모](prototype/index.html)를 열 수 있습니다. 계정을 고르면 예시 비밀번호가 채워집니다. 인증 코드 예시는 123456입니다. 실제 암호나 kubeconfig를 넣지 마세요.
+## 실제 클러스터에서 할 수 있는 작업
 
-- admin으로 플랫폼 운영을 열면 클러스터 점검, 인증서, 유지보수, Deployment 일괄 작업, Gateway와 DNS, 스냅샷, 비용과 최적화, 감사 로그, 변경 승인, 이전 계획을 확인할 수 있습니다.
-- dev01의 운영 환경에서는 본인 파이프라인 이력만 조회합니다. Tekton 권한 템플릿은 사용자 및 권한 메뉴에 있습니다.
-- YAML Studio에서 문서를 생성하고 CI/CD에서 빌드, Zot 등록, Flux 변경 요청을 체험합니다. 콘솔에서 실행한 명령, 설치, 승인, 모니터링, AI 분석은 모두 예시입니다.
-- 화면 상단에서 테마와 주요 메뉴 언어, 개인별 개요 표시 항목을 설정합니다. 영어 번역은 주요 탐색 메뉴에 한정합니다. 화면 설정만 해당 브라우저에 저장합니다.
-- 클러스터 이전은 Deployment와 Service, Ingress의 대상 변경 요청을 생성합니다. 볼륨 데이터와 실제 트래픽은 이전하지 않습니다.
+| 메뉴 | 주요 기능 |
+| --- | --- |
+| 자원 관리 | Kubernetes 자원 18종 조회, 생성, 수정, 삭제 |
+| YAML Studio | YAML 편집, 변경 전후 비교, 적용 확인 |
+| 실행 자원 | Pod 실시간 로그와 웹 터미널, Deployment 재시작·복제본 수 조정·롤백 |
+| Helm 관리 | 카탈로그 차트 설치, 릴리스 이력 조회, 업그레이드, 롤백, 삭제 |
+| 감사 로그 | 작업 대상과 요청 결과 확인 |
 
-## 클러스터 연결
+사용할 수 있는 기능은 Kubernetes 권한에 따라 달라집니다. 기본 교육용 역할에는 조회 권한만 부여합니다. 삭제 미리보기에서는 대상과 권한을 확인하며, 사용자가 확인한 뒤에만 삭제를 요청합니다.
 
-[배포 가이드](docs/deployment.md)에 따라 읽기 전용 서버와 Operator를 별도로 검증합니다. 데모와 실제 서버는 서로 다른 진입점을 사용합니다. 실제 연동 범위는 Kubernetes RBAC가 허용한 자원 18종의 이름과 상태 요약을 종류별로 최대 100개 조회하는 기능입니다. 로그인 프록시와 Kubernetes OIDC 설정은 운영 환경에서 제공합니다.
+## 데모 실행
 
-[터미널랩 SSO 및 자동 설치](docs/portal-alpha2.md) · [릴리스 안내](docs/releases/v0.1.0-alpha.2.md) · [검증](docs/testing.md) · [업로드 준비](docs/publishing.md) · [남은 범위](ROADMAP.md)
+Node.js 22 이상에서 다음 명령을 실행하세요.
+
+```sh
+npm ci --ignore-scripts
+npm run demo
+```
+
+[로컬 데모](http://127.0.0.1:8080)를 열고 예시 계정을 선택하세요. 비밀번호는 자동으로 입력되며 인증 코드는 `123456`입니다. 오프라인에서는 `web` 폴더와 함께 [데모 파일](prototype/index.html)을 열 수 있습니다.
+
+데모는 예시 데이터로 동작합니다. 실제 비밀번호, 토큰, kubeconfig를 입력하지 마세요. KubeVirt, 모니터링, CI/CD 등 데모에서 제공하는 기능의 실제 연동 범위는 [기능별 개발 현황](ROADMAP.md)에서 확인할 수 있습니다.
+
+## 운영 환경 연결
+
+독립 실행 시 `KI2_API`에 신뢰할 Kubernetes API 주소를 설정하고 인증 프록시에서 사용자별 토큰을 전달하세요. `npm start`로 서버를 시작합니다. Helm 작업에는 Helm 4.2.0이 필요하며 제공하는 컨테이너 이미지에 포함되어 있습니다.
+
+터미널랩에서는 기존 로그인 세션을 사용합니다. [SSO 및 자동 설치 안내](docs/portal-alpha2.md)와 [현재 버전의 권한 설정](docs/releases/v0.1.0-alpha.3.md)을 함께 확인하세요.
+
+## 프로젝트 안내
+
+[기여 방법](CONTRIBUTING.md) · [검증 절차](docs/testing.md) · [보안 정책](SECURITY.md) · [배포 체크리스트](docs/publishing.md)
+
+프로젝트의 자체 개발 코드에는 [Apache License 2.0](LICENSE)이 적용됩니다. 외부 구성 요소의 저작권 및 라이선스는 [고지 사항](NOTICE)을 참조하세요.

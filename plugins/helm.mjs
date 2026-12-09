@@ -11,9 +11,10 @@ export function portalClient(connection, userId) {
   if (!Number.isSafeInteger(userId) || userId < 1) throw Error('Invalid identity')
   const { server, ca, cert, key } = connection
   return (path, method = 'GET', body) => new Promise((resolve, reject) => {
+    const payload = body === undefined ? undefined : Buffer.from(JSON.stringify(body))
     const req = https.request({ hostname: server.hostname.replace(/^\[|\]$/g,''), port: server.port || 443,
       ca, cert, key, path, method, signal: AbortSignal.timeout(12000),
-      headers: { 'Impersonate-User': 'ki2:terminal-lab:' + userId, 'Content-Type': 'application/json', Accept: 'application/json' }
+      headers: { ...(payload ? { 'Content-Length': payload.length } : {}), 'Impersonate-User': 'ki2:terminal-lab:' + userId, 'Content-Type': 'application/json', Accept: 'application/json' }
     }, res => {
       const parts = []
       let bytes = 0
@@ -29,7 +30,7 @@ export function portalClient(connection, userId) {
       })
     })
     req.on('error', reject)
-    req.end(body ? JSON.stringify(body) : undefined)
+    req.end(payload)
   })
 }
 

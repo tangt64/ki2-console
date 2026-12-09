@@ -50,6 +50,22 @@ test('create, update, reject collision, ignore deletion',async()=>{
  await reconcile(api,{...cr,metadata:{...cr.metadata,deletionTimestamp:'now'}},config)
  assert.equal(verbs.length,4)
 })
+test('upgrade legacy Deployment without force or leaking its version to the new Service',async()=>{
+ const [existing]=desired(cr,{...config,image:'example.invalid/console:old'})
+ existing.metadata.resourceVersion='128'
+ const writes=[]
+ await reconcile(async(path,method='GET',body,type)=>{
+   if(method==='GET')return path.includes('/deployments/')?{status:200,data:existing}:{status:404}
+   writes.push({path,method,body,type})
+   return {status:200,data:body}
+ },cr,config)
+ assert.equal(writes[0].type,'application/strategic-merge-patch+json')
+ assert.equal(writes[0].body.metadata.resourceVersion,'128')
+ assert.equal(writes[0].body.spec.template.spec.containers[0].image,config.image)
+ assert.ok(!writes[0].path.includes('force='))
+ assert.equal(writes[1].method,'POST')
+ assert.equal(writes[1].body.metadata.resourceVersion,undefined)
+})
 test('Terminal Lab launch checks user, readiness and trusted origin',()=>{
  const ctx={user:{id:7},record:{userId:7,clusterUuid:'a'},remote:{clusterUuid:'a',status:'create_complete'},origins:new Map([['a','https://ki2.example.test']])}
  assert.equal(launch(ctx),'https://ki2.example.test/')

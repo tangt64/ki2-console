@@ -6,3 +6,5 @@
 !operator/**
 !web/
 !web/live.*
+!package.json
+!package-lock.json

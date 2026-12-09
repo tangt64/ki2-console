@@ -5,6 +5,7 @@
 Node.js 22 이상과 Helm을 준비한 뒤 저장소 루트에서 실행하세요.
 
 ```sh
+npm ci --ignore-scripts
 npm test
 helm lint deploy/helm/ki2-console
 helm template ki2 deploy/helm/ki2-console --namespace ki2-system --include-crds
@@ -30,6 +31,7 @@ node tests/browser.cjs
 1. 인증서 신뢰 체인, 인증 프록시와 사용자별 접근 허용·거부를 확인합니다.
 2. 네임스페이스 경계, 네트워크 정책과 Operator의 자원 소유권 충돌 처리를 점검합니다.
 3. 사용자 정의 자원의 생성·변경·삭제, 업그레이드와 롤백을 확인합니다.
-4. 감사 로그가 지정한 위치에 남고 민감 정보가 포함되지 않는지 확인합니다.
+4. 삭제 미리보기 직후 객체가 유지되고 확인 후에만 삭제되는지 확인합니다.
+5. 감사 로그가 지정한 위치에 남고 민감 정보가 포함되지 않는지 확인합니다.
 
-실제 클러스터에서 확인한 범위는 [릴리스 안내](releases/v0.1.0-alpha.2.md)를 참조하세요.
+실제 클러스터에서 확인한 범위는 [릴리스 안내](releases/v0.1.0-alpha.3.md)를 참조하세요.

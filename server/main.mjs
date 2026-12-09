@@ -1,3 +1,6 @@
+import {operate} from './operations.mjs'
+import {sameOrigin,xterm} from './assets.mjs'
+import {createHash} from 'node:crypto'
 import http from 'node:http'
 import {readFileSync,appendFileSync} from 'node:fs'
 import {client,listResources,resources} from './kube.mjs'
@@ -17,8 +20,29 @@ http.createServer(async(req,res)=>{
   res.setHeader('Referrer-Policy','no-referrer')
   const reply=(status,obj)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(obj))}
   try{
-    if(req.method!=='GET')return reply(405,{error:'GET only'})
     const url=new URL(req.url,'http://localhost'),p=url.pathname
+    if(!demo && req.method==='POST' && p==='/api/operations'){
+      if(!sameOrigin(req))return reply(403,{error:'origin'})
+      const authorization=req.headers.authorization||''
+      if(!/^Bearer [a-zA-Z0-9._~+/=-]+$/.test(authorization))return reply(401,{error:'사용자 인증이 필요합니다.'})
+      let size=0,parts=[]
+      for await(const chunk of req){if((size+=chunk.length)>1048576)return reply(413,{error:'size'});parts.push(chunk)}
+      let body
+      try{body=JSON.parse(Buffer.concat(parts).toString())}catch{return reply(400,{error:'JSON'})}
+      const actor=createHash('sha256').update(authorization).digest('hex')
+      const transport={server:new URL(api),ca:process.env.KI2_CA?readFileSync(process.env.KI2_CA):undefined,headers:{authorization}}
+      const report=event=>{
+        const line=JSON.stringify({time:new Date().toISOString(),subject:actor.slice(0,16),...event})+'\n'
+        if(audit)appendFileSync(audit,line,{mode:0o600});else process.stdout.write(line)
+      }
+      return reply(...await operate({actor,transport,call:client(api,process.env.KI2_CA,()=>authorization.slice(7)),audit:report},body))
+    }
+    if(req.method!=='GET')return reply(405,{error:'method'})
+    if(!demo && ['/web/xterm.css','/web/xterm.js'].includes(p)){
+      const css=p.endsWith('.css')
+      res.setHeader('Content-Type',css?'text/css':'text/javascript')
+      return res.end(xterm(css))
+    }
     if(p==='/healthz')return reply(200,{mode})
     if(Object.hasOwn(files,p)){
       const f=files[p],data=readFileSync(new URL('../'+f,import.meta.url))

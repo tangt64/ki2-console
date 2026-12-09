@@ -1,0 +1,4 @@
+apiVersion: v2
+name: ki2-web
+version: 0.1.0
+description: Nginx Deployment와 내부 Service
