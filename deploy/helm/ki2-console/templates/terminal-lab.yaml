@@ -1,4 +1,5 @@
 {{- if or (not (kindIs "bool" .Values.terminalLab.allNamespaces)) (not (kindIs "bool" .Values.terminalLab.reconcileBinding)) }}{{ fail "boolean required" }}{{ end -}}
+{{- if not (kindIs "bool" .Values.terminalLab.monitoring) }}{{ fail "boolean required" }}{{ end -}}
 {{- $u := toString .Values.terminalLab.userId -}}
 {{- $ns := .Values.terminalLab.namespace -}}
 {{- $all := .Values.terminalLab.allNamespaces -}}
@@ -15,6 +16,14 @@ metadata:
   namespace: {{ $ns | quote }}
   {{- end }}
 rules:
+  {{- if .Values.terminalLab.monitoring }}
+  - apiGroups: ["metrics.k8s.io"]
+    resources: [pods{{ if $all }}, nodes{{ end }}]
+    verbs: [list]
+  - apiGroups: [""]
+    resources: [events]
+    verbs: [list]
+  {{- end }}
   - apiGroups: [""]
     resources: [pods, services, persistentvolumeclaims, serviceaccounts, resourcequotas{{ if $all }}, namespaces, configmaps{{ end }}]
     verbs: [list]

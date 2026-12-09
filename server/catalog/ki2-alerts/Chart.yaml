@@ -1,0 +1,4 @@
+apiVersion: v2
+name: ki2-alerts
+version: 0.1.0
+description: KI² 비정상 Pod 경고 · Prometheus Operator 및 kube-state-metrics 필요

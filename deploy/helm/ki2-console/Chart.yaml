@@ -1,5 +1,5 @@
 apiVersion: v2
 name: ki2-console
-version: 0.1.0-alpha.4
-appVersion: 0.1.0-alpha.4
+version: 0.1.0-alpha.5
+appVersion: 0.1.0-alpha.5
 description: Namespaced operator for the KI² operations console

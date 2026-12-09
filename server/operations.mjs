@@ -1,3 +1,4 @@
+import {monitor} from './monitoring.mjs'
 import { randomUUID } from 'node:crypto'
 import { parse, stringify } from 'yaml'
 import { resources, nsOK } from './kube.mjs'
@@ -126,10 +127,11 @@ export async function operate(ctx,input) {
       await audit({...meta,status:200})
       return [200,{ok:true}]
     }
-    check(['create','update','delete','read','restart','scale','rollback','revisions','log','exec','poll','close','catalog','releases','history','install','upgrade','helmRollback','uninstall'].includes(b.action))
+    check(['monitor','create','update','delete','read','restart','scale','rollback','revisions','log','exec','poll','close','catalog','releases','history','install','upgrade','helmRollback','uninstall'].includes(b.action))
     meta={action:b.action,namespace:nsOK(b.namespace)?b.namespace:null,name:validName(b.name)?b.name:null,resource:Object.hasOwn(types,b.resource)?b.resource:null}
     let result
-    if (b.action==='catalog') result={charts:catalog()}
+    if (b.action==='monitor') result=await monitor(ctx.call,b.namespace)
+    else if (b.action==='catalog') result={charts:catalog()}
     else if (['log','exec','poll','close'].includes(b.action)) {
       if (['log','exec'].includes(b.action)) {
         check(b.resource==='pods' && nsOK(b.namespace) && validName(b.name) && nsOK(b.container))

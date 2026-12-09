@@ -39,6 +39,14 @@ for(const [label,kinds,path] of groups){
 function collapse(){$('#sidebar').classList.remove('open');$('#toggle').setAttribute('aria-expanded','false')}
 $('#toggle').onclick=()=>$('#toggle').setAttribute('aria-expanded',String($('#sidebar').classList.toggle('open')))
 function heading(){
+ if(monitoring){
+  $('#page').textContent='모니터링'
+  $('#crumb').textContent='운영 현황  /  '+(ns.value.trim()||'전체 네임스페이스')
+  for(const el of document.querySelectorAll('#sidebar button.active:not(#monitor)'))el.classList.remove('active')
+  for(const id of ['#columns','#kindLabel'])$(id).hidden=true
+  $('#all').hidden=false
+  return
+ }
  for(const [key,{item}] of menus)item.classList.toggle('active',!helm&&key===kind.value)
  const {group,label}=menus.get(kind.value)||{label:'자원 관리'}
  $('#resources').classList.toggle('active',!helm&&!group)
@@ -264,8 +272,71 @@ function create(){
   edit({...scope(),namespace,action:'create'},'YAML Studio · '+name+' 생성',template+next+'\n')
 }
 bind('new',create)
-bind('studio',()=>{if(helm)mode(false);create()})
+bind('studio',()=>{if(helm||monitoring)mode(false);create()})
+let monitoring=false, pollTimer, samples=[], sampleScope
+bind('monitor',()=>{mode(false);monitoring=true;return refresh()})
+function watchStatus(data){
+ if(!data)return '전체 네임스페이스에서 확인'
+ if(data.status===403)return '조회 권한 없음'
+ if(data.status===404)return 'API 미설치'
+ if(data.status!==200)return '연결 확인 필요'
+ return data.items.length+'개'+(data.partial?' · 일부 결과':'')
+}
+async function watchCluster(g){
+ const space=ns.value.trim()
+ if(space&&!valid(space))throw Error('네임스페이스를 확인하세요.')
+ if(sampleScope!==space){samples=[];sampleScope=space}
+ const panel=$('#metrics')
+ let data
+ try{data=await api({action:'monitor',namespace:space})}
+ finally{if(g===generation)pollTimer=setTimeout(()=>{if(!document.hidden&&monitoring&&g===generation)run(refresh)()},30000)}
+ if(g!==generation)return
+ panel.replaceChildren()
+ const put=(parent,tag,text,cls='')=>{const el=document.createElement(tag);el.textContent=text;el.className=cls;parent.append(el);return el}
+ const top=put(panel,'div','','metricGrid')
+ const warnings=data.events.items.filter(x=>x.type==='Warning')
+ const current={}
+ for(const [key,label,unit] of [['cpu','Pod CPU','m'],['memory','Pod 메모리','MiB']]){
+  const values=data.pods.items.map(x=>x[key])
+  current[key]=values.length&&values.every(Number.isFinite)?values.reduce((x,y)=>x+y,0):null
+  const card=put(top,'div','','measure')
+  put(card,'small',label+' 합계')
+  put(card,'strong',current[key]===null?'—':current[key].toLocaleString('ko-KR',{maximumFractionDigits:2})+' '+unit)
+  put(card,'small',watchStatus(data.pods))
+  const points=[...samples,current].slice(-20).map(x=>x[key])
+  const graph=put(card,'canvas','')
+  graph.width=480;graph.height=90;graph.setAttribute('aria-label',label+' 최근 '+points.length+'회')
+  const c=graph.getContext('2d'),max=Math.max(1,...points)
+  c.strokeStyle='#b78b00';c.fillStyle='#b78b00';c.lineWidth=4
+  points.forEach((v,i)=>{
+   if(v===null)return
+   const x=8+i*464/19,y=80-v/max*70
+   if(i&&points[i-1]!==null){c.beginPath();c.moveTo(x-464/19,80-points[i-1]/max*70);c.lineTo(x,y);c.stroke()}
+   c.beginPath();c.arc(x,y,5,0,Math.PI*2);c.fill()
+  })
+ }
+ samples=[...samples,current].slice(-19)
+ for(const [title,source,rows] of [
+  ['노드 사용량',data.nodes,data.nodes?.items],['Pod 사용량',data.pods,data.pods.items],
+  ['애드온 Pod',data.addons,data.addons.items],['경고 이벤트',data.events,warnings],['최근 이벤트',data.events,data.events.items.slice(0,15)]
+ ]){
+  if(!source)continue
+  const block=put(panel,'section','')
+  put(block,'h3',title+' · '+(source.status===200?rows.length+'개'+(source.partial?' · 일부 결과':''):watchStatus(source)))
+  if(source.status===404&&[data.nodes,data.pods].includes(source))put(block,'p','Metrics API를 찾지 못했습니다. metrics-server 설치 상태를 확인하세요.')
+  for(const x of rows){
+   const item=put(block,'div','','reading')
+   put(item,'span',[x.namespace,x.name].filter(Boolean).join(' / '))
+   if('cpu' in x)put(item,'b',(x.cpu??'—')+' m · '+(x.memory??'—')+' MiB')
+   else if('ready' in x)put(item,'b',x.ready?'준비됨':'준비 중',x.ready?'':'bad')
+   else put(item,'b',[x.reason,x.count+'회',x.time?new Date(x.time).toLocaleString('ko-KR'):''].join(' · '),x.type==='Warning'?'bad':'')
+  }
+ }
+ message('최근 조회 '+new Date().toLocaleTimeString('ko-KR')+' · 30초마다 갱신 · 최근 20회')
+}
+document.addEventListener('visibilitychange',()=>{if(monitoring&&!document.hidden)run(refresh)()})
 function mode(on){
+  monitoring=false
   clearTimeout(timer);timer=null;collapse();helm=on;$('#charts').hidden=!on;$('#kindLabel').hidden=on;$('#new').hidden=on
   $('#helm').classList.toggle('active',on);$('#resources').classList.toggle('active',!on)
   reset()
@@ -288,6 +359,7 @@ async function refresh(){
   clearTimeout(timer);timer=null;reset()
   const g=generation
   message('조회 중…')
+  if(monitoring)return watchCluster(g)
   if(helm){
     const c=await api({action:'catalog'})
     if(g!==generation)return
@@ -377,18 +449,24 @@ bind('disconnect',()=>{disconnect();$('#streams').hidden=true;message('연결 �
 $('#container').onchange=disconnect
 window.addEventListener('pagehide',disconnect)
 function reset(){
+  clearTimeout(pollTimer)
+  $('#monitor').classList.toggle('active',monitoring)
+  $('#metrics').hidden=!monitoring
+  $('#metrics').replaceChildren()
+  $('#search').hidden=monitoring
+  $('#new').hidden=helm||monitoring
   listController?.abort();listController=new AbortController();namespacePage=null
   $('#overview').hidden=true;$('#overview').replaceChildren()
   $('#scopeNote').hidden=true
   generation++;list.replaceChildren();message('');editor.hidden=true;$('#streams').hidden=true;disconnect()
-  ns.disabled=!helm&&globalKinds.has(kind.value)
+  ns.disabled=!monitoring&&!helm&&globalKinds.has(kind.value)
   $('#nsLabel').hidden=ns.disabled;heading();$('#blank').hidden=true;list.dataset.note='';$('#search').value='';$('#catalog').replaceChildren()
 }
 let timer
 kind.onchange=run(refresh)
 ns.oninput=()=>{if(!helm&&!ns.value.trim())kind.value='all';reset();clearTimeout(timer);timer=setTimeout(run(refresh),380)}
 ns.onchange=()=>{if(timer){clearTimeout(timer);timer=null;run(refresh)()}}
-$('#all').onclick=()=>{ns.value='';kind.value='all';mode(false);run(refresh)()}
+$('#all').onclick=()=>{ns.value='';if(monitoring)return run(refresh)();kind.value='all';mode(false);run(refresh)()}
 $('#search').oninput=filter
 $('form').onsubmit=e=>{e.preventDefault();run(refresh)()}
 

@@ -1,10 +1,10 @@
 # KI² Console
 
-**v0.1.0-alpha.4 · 평가용 사전 릴리스**
+**v0.1.0-alpha.5 · 평가용 사전 릴리스**
 
 KI² Console은 웹에서 Kubernetes 자원을 조회하고 변경하는 관리 콘솔입니다. 터미널랩에서 로그인한 계정으로 접속하거나 인증 프록시를 통해 독립 실행할 수 있습니다.
 
-[릴리스 안내](docs/releases/v0.1.0-alpha.4.md) · [설치 방법](docs/deployment.md) · [터미널랩 연동](docs/portal-alpha2.md) · [변경 이력](CHANGELOG.md)
+[릴리스 안내](docs/releases/v0.1.0-alpha.5.md) · [설치 방법](docs/deployment.md) · [터미널랩 연동](docs/portal-alpha2.md) · [변경 이력](CHANGELOG.md)
 
 ## 실제 클러스터에서 할 수 있는 작업
 
@@ -35,7 +35,7 @@ npm run demo
 
 독립 실행 시 `KI2_API`에 신뢰할 Kubernetes API 주소를 설정하고 인증 프록시에서 사용자별 토큰을 전달하세요. `npm start`로 서버를 시작합니다. Helm 작업에는 Helm 4.2.0이 필요하며 제공하는 컨테이너 이미지에 포함되어 있습니다.
 
-터미널랩에서는 기존 로그인 세션을 사용합니다. [SSO 및 자동 설치 안내](docs/portal-alpha2.md)와 [현재 버전의 권한 설정](docs/releases/v0.1.0-alpha.4.md)을 함께 확인하세요.
+터미널랩에서는 기존 로그인 세션을 사용합니다. [SSO 및 자동 설치 안내](docs/portal-alpha2.md)와 [현재 버전의 권한 설정](docs/releases/v0.1.0-alpha.5.md)을 함께 확인하세요.
 
 ## 프로젝트 안내
 

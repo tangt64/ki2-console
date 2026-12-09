@@ -62,5 +62,5 @@ test('cross-site forms cannot submit commands and bundled charts are discoverabl
   assert.ok(sameOrigin({headers}))
   assert.ok(!sameOrigin({headers:{...headers,'sec-fetch-site':'cross-site'}}))
   assert.ok(!sameOrigin({headers:{'content-type':'text/plain'}}))
-  assert.deepEqual(catalog().map(x=>x.id).sort(),['settings','web'])
+  assert.deepEqual(catalog().map(x=>x.id).sort(),['ki2-alerts','settings','web'])
 })
