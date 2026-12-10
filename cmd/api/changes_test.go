@@ -154,6 +154,8 @@ func TestDiscoverAndApplyCR(t *testing.T) {
 			fmt.Fprint(w, `{"groups":[{"versions":[{"groupVersion":"example.org/v1"}]}]}`)
 		case "/apis/example.org/v1":
 			fmt.Fprint(w, `{"groupVersion":"example.org/v1","resources":[{"name":"widgets","namespaced":true,"kind":"Widget","verbs":["list","get","patch"]},{"name":"widgets/status","namespaced":true,"kind":"Widget","verbs":["list"]},{"name":"secrets","namespaced":true,"kind":"Secret","verbs":["list"]}]}`)
+		case "/apis/apiextensions.k8s.io/v1/customresourcedefinitions/widgets.example.org":
+			fmt.Fprint(w, `{"metadata":{"name":"widgets.example.org","uid":"crd1","resourceVersion":"3"},"spec":{"versions":[{"name":"v2","schema":{"openAPIV3Schema":{"properties":{"spec":{"type":"string"}}}}},{"name":"v1","schema":{"openAPIV3Schema":{"properties":{"spec":{"type":"object","properties":{"message":{"type":"string"}}}}}}}]}}`)
 		case "/apis/example.org/v1/namespaces/team/widgets/example":
 			if r.Method == "GET" {
 				http.NotFound(w, r)
@@ -195,7 +197,11 @@ func TestDiscoverAndApplyCR(t *testing.T) {
 	}
 	b.Action = "template"
 	b.Namespace = "team"
-	b.YAML = run(b)["yaml"].(string)
+	resultTemplate := run(b)
+	if str(resultTemplate, "specSchema.properties.message.type", "") != "string" {
+		t.Fatal("missing selected version's spec schema")
+	}
+	b.YAML = resultTemplate["yaml"].(string)
 	b.Action = "apply"
 	result := run(b)
 	run(input{Action: "confirm", Ticket: result["ticket"].(string)})
@@ -263,5 +269,47 @@ func TestCRDTemplateAndForbiddenDelete(t *testing.T) {
 	code, data := e.operate(t.Context(), cluster{srv.Client(), srv.URL}, "user", input{Resource: "pods", Action: "delete", Name: "demo", Namespace: "team"})
 	if code != 403 || data["ticket"] != nil || len(e.plans) != 0 {
 		t.Fatal(code, data)
+	}
+}
+
+func TestNamespaceForm(t *testing.T) {
+	const current = `{"apiVersion":"v1","kind":"Namespace","metadata":{"name":"team","resourceVersion":"7","uid":"id","labels":{"team":"ops"},"annotations":{"owner":"infra"}},"spec":{"finalizers":["kubernetes"]},"status":{"phase":"Active"}}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.URL.Path == "/apis/authorization.k8s.io/v1/selfsubjectaccessreviews":
+			fmt.Fprint(w, `{"status":{"allowed":true}}`)
+		case r.Method == "GET" && r.URL.Path == "/api/v1/namespaces/team":
+			fmt.Fprint(w, current)
+		case r.Method == "PUT" && r.URL.Path == "/api/v1/namespaces/team" && r.URL.Query().Get("dryRun") == "All":
+			_, _ = io.Copy(w, r.Body)
+		default:
+			t.Errorf("unexpected call %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(400)
+		}
+	}))
+	defer srv.Close()
+	e := newEngine(io.Discard)
+	c := cluster{srv.Client(), srv.URL}
+	b := input{Action: "read", Resource: "namespaces", Name: "team"}
+	code, out := e.operate(context.Background(), c, "test", b)
+	if code != 200 {
+		t.Fatalf("read %d", code)
+	}
+	m := object(out["namespaceObject"])
+	if str(m, "metadata.resourceVersion", "") != "7" || str(m, "metadata.annotations.owner", "") != "infra" || m["status"] != nil {
+		t.Fatal("namespace form metadata")
+	}
+	b.Action = "update"
+	b.YAML = string(wire(m))
+	code, out = e.operate(context.Background(), c, "test", b)
+	if code != 200 || out["ticket"] == nil {
+		t.Fatalf("preview %d", code)
+	}
+	object(m["metadata"])["resourceVersion"] = "6"
+	b.YAML = string(wire(m))
+	code, _ = e.operate(context.Background(), c, "test", b)
+	if code != 409 {
+		t.Fatalf("stale form %d", code)
 	}
 }

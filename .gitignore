@@ -15,3 +15,6 @@ coverage/
 *.tgz
 *.tar
 *.zip
+
+# 로컬 작업 지침은 대소문자와 경로에 관계없이 제외
+[Aa][Gg][Ee][Nn][Tt][Ss].[Mm][Dd]

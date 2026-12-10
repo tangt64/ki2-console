@@ -41,6 +41,7 @@ func monitorRow(kind string, x obj) obj {
 	switch kind {
 	case "events":
 		row["name"] = str(x, "involvedObject.name", "")
+		row["kind"] = str(x, "involvedObject.kind", "")
 		row["type"] = str(x, "type", "")
 		row["reason"] = str(x, "reason", "")
 		row["count"] = num(x, "count", 1)

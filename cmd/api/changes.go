@@ -249,7 +249,7 @@ func (e *engine) operate(ctx context.Context, c cluster, actor string, b input) 
 		return c.inventory(ctx, r, b)
 	}
 	if b.Action == "template" {
-		return 200, obj{"yaml": template(r, b.Namespace), "kind": r.Kind}
+		return 200, c.studioTemplate(ctx, r, b.Namespace)
 	}
 	var desired, current obj
 	switch b.Action {
@@ -278,7 +278,22 @@ func (e *engine) operate(ctx context.Context, c cluster, actor string, b input) 
 		for _, v := range array(current, "spec.containers") {
 			names = append(names, str(object(v), "name", ""))
 		}
-		return 200, obj{"yaml": clean(current), "containers": names}
+		result := obj{"yaml": clean(current), "containers": names}
+		isPipeline := r.Kind == "Pipeline" && strings.HasPrefix(r.Version, "tekton.dev/")
+		isVM := r.Kind == "VirtualMachine" && strings.HasPrefix(r.Version, "kubevirt.io/")
+		if b.Resource == "namespaces" || isPipeline || isVM {
+			delete(current, "status")
+			delete(object(current["metadata"]), "managedFields")
+			if isVM {
+				delete(object(object(current["metadata"])["annotations"]), "kubectl.kubernetes.io/last-applied-configuration")
+				result["vmObject"] = current
+			} else if isPipeline {
+				result["pipelineObject"] = current
+			} else {
+				result["namespaceObject"] = current
+			}
+		}
+		return 200, result
 	}
 	if b.Action == "update" || b.Action == "apply" {
 		meta := object(desired["metadata"])

@@ -53,18 +53,182 @@ section{box-shadow:0 2px 5px #19233704;border:1px solid #dfe2e8;border-radius:12
 @media(max-width:760px){#overview{grid-template-columns:1fr 1fr;gap:8px}#overview button{padding:10px}}
 .metricGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:14px}.measure{padding:16px;border:1px solid #ddd;border-radius:8px}.measure strong{display:block;font-size:24px;margin:8px 0}.measure canvas{display:block;width:100%;margin-top:8px}.reading{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;overflow-wrap:anywhere;padding:10px 0;border-top:1px solid #eee}.reading b{font-size:13px}#metrics h3{margin:0 0 12px}
 #discoverDialog select{display:block;margin-top:6px;max-width:min(75vw,370px)}#discoverDialog label{min-width:0}#kind{max-width:min(72vw,330px)}
-</style></head><body data-backend="go">
-<header><button id="toggle" aria-controls="sidebar" aria-expanded="false" aria-label="메뉴 열기">☰</button><div class="brand"><b>KI²</b> Console</div><small>v0.2.0-alpha.5</small><button id="audit" class="push">감사 로그</button></header>
-<div class="shell"><aside id="sidebar"><label id="nsLabel">네임스페이스<input id="ns" type="search" list="spaces" placeholder="전체 네임스페이스" maxlength="63" autocomplete="off" form="filters"></label>
-<datalist id="spaces"></datalist><button id="all">전체 보기</button>
-<button id="resources">▦　전체 자원</button><nav id="nav" aria-label="자원 메뉴"></nav><button id="monitor">◴　모니터링</button><button id="discover" hidden>⌕　API 탐색 · CRD</button><button id="studio">〈〉 YAML Studio</button><button id="helm">▤　Helm 관리</button></aside>
-<main><div id="heading" class="row"><div><div id="crumb"></div><h1 id="page">Pods</h1></div><button class="primary push" id="new">＋ 생성</button></div>
+header{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.cluster-context{display:flex;align-items:center;gap:7px;color:#ffdf54;font-size:.85rem}.cluster-context select{color:#231e0d;background:#ffdc45;border:1px solid #e4b700;border-radius:6px;padding:6px 9px;max-width:min(52vw,260px);font:inherit}.cluster-context select:disabled{opacity:1}@media(max-width:620px){header{gap:7px}.cluster-context{order:1;width:100%}}
+.scope-bar{display:flex;align-items:end;gap:9px;min-width:0}
+.scope-bar .cluster-context,.scope-bar #nsLabel{display:grid;gap:2px;color:#f6dc69;font-size:11px;font-weight:600;margin:0;width:auto;order:0;min-width:0}
+.scope-bar #clusterSelect,.scope-bar #ns{display:block;margin:0;width:clamp(120px,16vw,210px);max-width:100%;min-height:30px;padding:4px 8px;font-size:13px}
+.scope-bar #all{margin:0;color:#fff;background:#303336;min-height:30px}
+.scope-divider{align-self:end;line-height:30px;color:#aeb1b6}
+.scope-bar:has(#nsLabel[hidden]) :is(.scope-divider,#all){display:none}
+@media(max-width:800px){header{height:auto;padding-block:7px}.scope-bar{order:2;width:100%;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr) auto;gap:5px}.scope-bar #clusterSelect,.scope-bar #ns{width:100%}.scope-bar #all{font-size:11px}}
+#homeBoard{margin:0 0 18px;padding:18px}#homeTitle{margin:0 0 14px}#homeInventory .measure{text-align:left;padding:12px}#homeInventory strong{display:block}#homeBoard h2{font-size:15px;margin:14px 0 4px}#homeEvents{margin:0}#homeEvents li{padding:4px 0;border:0}#sidebar #home.active{background:#fff1a2}body.dark{color-scheme:dark;background:#17191c;color:#e5e7eb}body.dark :is(aside,section,dialog,.measure,input,select,textarea,button){background:#24282e;color:#e5e7eb;border-color:#444952}body.dark :is(#ns,.columns,.compare pre,#search,#items .phase){background:#30353c;color:#e5e7eb}body.dark :is(summary,details button,#crumb,.space,#notice){color:#cbd0d8}body.dark :is(button.active,button.primary,#sidebar #home.active,#clusterSelect){background:#ffda32;color:#222}body.dark #items li:hover,body.dark button:hover{background:#393722;color:#fff5af}body.dark .bad,body.dark #notice.bad{color:#ffabab}body.dark #items .good{background:#294635;color:#a8e7b9}.vm-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:14px;width:100%}.vm-fields :is(input,select){width:100%}#vmForm{display:grid;padding:0}#vmError{color:#a33128}#pipelineForm{display:grid;padding:0}#pipelineSteps{display:grid;gap:12px}#pipelineSteps fieldset{border:1px solid #b1b5bc;border-radius:6px;padding:12px;min-width:0}#pipelineSteps textarea{min-height:5em;margin:4px 0}#pipelineError{color:#a33128}#finderDialog{width:min(640px,95vw)}#finderForm{padding:0}#finderForm label{flex:1}#finderInput{width:100%}#finderResults{max-height:45vh;overflow:auto}#finderResults li{padding:0}#finderResults button{text-align:left;width:100%;border:0;background:transparent}#items li:focus{outline:2px solid #b78b00;outline-offset:-3px}#studioForm{display:grid;padding:0}#studioFields{display:grid;gap:8px;margin-top:10px}#studioFields textarea{min-height:60px;margin:4px 0}.studio-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px}#studioOutput{min-height:320px}#studioFields input{width:100%}@media(max-width:700px){.studio-layout{grid-template-columns:1fr}#studioOutput{min-height:160px}}#catalog{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:10px;margin-top:14px}#catalog button{display:grid;gap:5px;text-align:left;padding:14px;overflow-wrap:anywhere}#catalog button small{color:inherit;font-weight:400}#catalog button span{font-size:12px;color:#856200}.dark #catalog button span{color:#ffe37c}.home-events{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(290px,100%),1fr));gap:16px}#homeRecent{margin:0}#homeRecent li{padding:4px 0;border:0}#homeInventory{grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:10px}#homeInventory small{color:inherit;opacity:.8;font-weight:400}#homeInventory strong{font-size:20px;line-height:1.35}/* KI² navigation and layout preferences */
+header{background:#22221e;border-bottom:2px solid #ebc52c;flex-wrap:nowrap;padding-inline:16px;gap:10px}
+.brand{font-size:17px;gap:7px}
+.brand b{width:43px;height:40px;border-radius:10px 3px;font:900 23px/1 system-ui;letter-spacing:-1px;color:#201e15;background:#ffda35}
+#sidebar{background:#22221e;color:#f1efe5;border:0;padding:14px 10px;scrollbar-color:#77766a #22221e;scrollbar-width:thin}
+#sidebar #nav{border-color:#46463d;margin:10px 0;padding:6px 0}
+#sidebar button,#sidebar summary{background:transparent;color:#f1efe5;font-size:13px;line-height:1.45;gap:6px;min-height:34px;padding:8px 10px;border-radius:6px}
+#sidebar summary:after{color:#cbc9bb}
+#sidebar details button{padding-left:31px;color:#d3d1c7}
+#sidebar button:hover,#sidebar summary:hover{background:#37372f;color:#fff7cd}
+#sidebar button.active,#sidebar #home.active{background:#ffda35;color:#24210e;font-weight:650;box-shadow:none}
+#sidebar #finder{border:1px solid #55554b;margin-bottom:9px;color:#ffdf59;justify-content:space-between}
+#sidebar :focus-visible{outline-color:#ffda35;outline-offset:0}
+#sidebar details{margin:2px 0}
+#sidebar details[open] summary{color:#ffe675}
+#layoutDialog{width:min(420px,94vw)}
+#layoutDialog label{display:flex;align-items:center;gap:10px;margin:12px 0}
+#layoutDialog input{margin:0;width:18px;min-height:18px;accent-color:#d6aa04}
+#layoutDialog h2{margin:0 0 16px}
+#homeBoard{background:transparent;padding:0;border:0;box-shadow:none}
+#homeInventory{grid-template-columns:repeat(5,minmax(0,1fr));margin:14px 0}
+#homeInventory .measure{border-radius:10px;min-width:0;overflow-wrap:anywhere;border-color:#deddd2}
+#homeInventory .measure:hover{border-color:#c29900}
+#homeInventory .measure strong{font-size:22px;letter-spacing:-.6px;font-variant-numeric:tabular-nums}
+#homeInventory .measure:nth-child(n+6){display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#homeInventory .measure:nth-child(6){grid-column:span 2}
+#homeInventory .measure:nth-child(7){grid-column:span 3}
+#homeInventory .measure:nth-child(n+6) strong{margin:0}
+.home-events>div{background:white;border:1px solid #deddd2;padding:13px;border-radius:10px;min-width:0}
+#homeBoard .home-events h2{margin:0 0 8px}
+body.dark .home-events>div,body.dark #homeInventory .measure{background:#24282e;border-color:#444952}
+body.compact #items li,body.compact #filters{padding-block:6px}
+body.compact #sidebar :is(summary,button){min-height:28px;padding-block:4px}
+body.compact #homeInventory .measure{padding:8px}
+body.hideCards #homeInventory,body.hideEvents .home-events{display:none}
+@media(min-width:801px) and (max-width:1170px){
+ header small{display:none}
+ header{gap:7px;padding-inline:9px}
+ header button{padding-inline:8px;white-space:nowrap}
+ .scope-bar{flex:1}
+ .scope-bar :is(.cluster-context,#nsLabel){flex:1}
+ .scope-bar #clusterSelect,.scope-bar #ns{width:100%}
+}
+@media(max-width:1030px){
+ #homeInventory{grid-template-columns:repeat(3,minmax(0,1fr))}
+ #homeInventory .measure:nth-child(n+6){grid-column:auto;display:block}
+ #homeInventory .measure:nth-child(n+6) strong{margin:8px 0}
+}
+@media(max-width:800px){
+ header{flex-wrap:wrap;gap:7px;padding:8px 10px}
+ .brand{font-size:15px}.brand b{width:33px;height:32px;font-size:19px}
+ #sidebar:not(.open){display:none}
+ #sidebar.open{max-height:56dvh;overflow:auto}
+ #sidebar.open button{min-height:38px}
+ header button{padding-inline:8px;font-size:12px}
+ header .scope-bar{order:3}
+}
+@media(max-width:520px){
+ #homeInventory{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #homeInventory .measure:nth-child(5){grid-column:span 2}
+ #themeToggle{margin-left:auto}
+ header #audit{margin-left:0}
+ header button{padding:5px 7px;min-height:32px}
+ header .brand{margin-right:auto}
+}
+@media(max-width:365px){header{gap:4px;padding-inline:6px}.brand{font-size:12px;gap:4px}header button{padding-inline:5px;font-size:11px}}#diagnosisDialog{width:min(760px,94vw)}#askForm{padding:14px 0}#askForm label{flex:1;min-width:min(230px,100%)}#ask,#incident{width:100%}#answers section{overflow-wrap:anywhere}#diagnosisDialog h3{margin:0}#diagnosisDialog small{color:inherit}#diagnosisHints{margin-top:12px}#diagnosisDialog summary{font-size:13px}#askError{color:#b02626}</style></head><body data-backend="go">
+<header><button id="toggle" aria-controls="sidebar" aria-expanded="false" aria-label="메뉴 열기">☰</button><div class="brand"><b>KI²</b> Console</div><div class="scope-bar" role="group" aria-label="조회 범위"><label class="cluster-context">클러스터<select id="clusterSelect" aria-label="클러스터 선택" disabled><option>현재 클러스터</option></select></label><span class="scope-divider" aria-hidden="true">/</span><label id="nsLabel">네임스페이스<input id="ns" type="search" list="spaces" placeholder="전체 네임스페이스" maxlength="63" autocomplete="off" form="filters"></label><datalist id="spaces"></datalist><button id="all">전체 보기</button></div><small>v0.2.0-beta.1</small><button id="themeToggle" type="button" aria-pressed="false">다크 모드</button><button id="layoutButton" aria-haspopup="dialog">화면 설정</button><button id="audit" class="push">감사 로그</button></header>
+<div class="shell"><aside id="sidebar">
+
+<button id="finder" aria-haspopup="dialog">통합 검색　Ctrl K</button><button id="home">운영 개요</button><button id="diagnose">장애 분석</button><button id="resources">▦　전체 자원</button><nav id="nav" aria-label="자원 메뉴"></nav><button id="monitor">◴　모니터링</button><button id="discover" hidden>⌕　API 탐색 · CRD</button><button id="studio">〈〉 YAML Studio</button><button id="helm">▤　Helm 관리</button></aside>
+<main><section id="homeBoard" aria-labelledby="homeTitle" hidden>
+<div class="row"><h1 id="homeTitle">운영 개요</h1><button id="homeDiagnosis" class="push">장애 분석</button></div><div class="metricGrid" id="homeInventory"></div>
+<div class="home-events"><div><h2>최근 경고 이벤트</h2><ul id="homeEvents"></ul></div><div><h2>최근 이벤트</h2><ul id="homeRecent"></ul></div></div></section><div id="heading" class="row"><div><div id="crumb"></div><h1 id="page">Pods</h1></div><button class="primary push" id="new">＋ 생성</button></div>
 <dialog id="discoverDialog"><div class="row"><strong>API 탐색 · CR / CRD</strong><button class="push" id="cancelDiscover">닫기</button></div>
 <p>CRD는 apiextensions.k8s.io/v1에서, 사용자 정의 자원은 해당 API 그룹에서 선택하세요.</p>
 <div class="row"><label>API 그룹과 버전<select id="apiVersion"></select></label><label>자원 종류<select id="apiKind"></select></label><button id="pickKind" class="primary push" disabled>목록 열기</button></div><p id="discoveryStatus" role="status"></p></dialog>
+<dialog id="diagnosisDialog" aria-labelledby="diagnosisTitle">
+ <div class="row"><h2 id="diagnosisTitle">장애 분석</h2><button id="closeDiagnosis" class="push">닫기</button></div>
+ <p id="diagnosisScope"></p><p id="diagnosisStatus" role="status"></p>
+ <div id="diagnosisBody" hidden>
+  <label>분석 대상<select id="incident"></select></label>
+  <section><h3>관측 근거</h3><ul id="evidence"></ul><button id="incidentTarget">해당 Pod 열기</button></section>
+  <div class="row" id="diagnosisHints"><button>원인 후보와 근거</button><button>사용량 확인</button><button>로그 확인</button><button class="push" id="clearThread">대화 지우기</button></div>
+  <form id="askForm"><label>질문<input id="ask" placeholder="어떤 항목부터 확인할까요?" required maxlength="500" autocomplete="off"></label><button class="primary">질의</button></form>
+  <small>로컬 규칙 기반 분석 · 질문과 관측 정보는 외부로 전송되지 않습니다.</small>
+  <p id="askError" role="alert"></p><details><summary>질문·관측 자료 미리보기</summary><pre id="promptPreview"></pre></details>
+  <div id="answers" aria-live="polite"></div>
+ </div>
+</dialog>
+<dialog id="layoutDialog" aria-labelledby="layoutTitle">
+ <h2 id="layoutTitle">화면 설정</h2>
+ <label><input type="checkbox" value="englishNav">English · 탐색 메뉴</label>
+ <label><input type="checkbox" value="compact">간격 좁게</label>
+ <label><input type="checkbox" value="hideCards">요약 카드 숨김</label>
+ <label><input type="checkbox" value="hideEvents">최근 이벤트 숨김</label>
+ <div class="row"><button type="button" id="layoutReset">기본값 복원</button><button type="button" class="primary push" id="layoutDone">완료</button></div>
+</dialog>
+<dialog id="finderDialog" aria-labelledby="finderTitle"><h2 id="finderTitle">통합 검색</h2>
+<form id="finderForm"><label>메뉴 또는 자원 이름<input id="finderInput" type="search" autocomplete="off" placeholder="예: Pods, checkout"></label>
+<button class="primary" type="submit">클러스터에서 검색</button><button id="closeFinder" type="button">닫기</button></form>
+<p id="finderStatus" role="status"></p><ul id="finderResults" aria-label="검색 결과"></ul></dialog>
+<dialog id="chartDialog" aria-labelledby="chartTitle"><h2 id="chartTitle">차트 설치</h2>
+<form id="chartForm"><label>릴리스 이름<input name="release" required maxlength="53"></label>
+<label>네임스페이스<input name="namespace" list="spaces" required maxlength="63"></label>
+<button class="primary">Values 편집</button><button type="button" id="chartCancel">취소</button><p role="alert" id="chartError"></p></form></dialog>
+<dialog id="historyDialog" aria-labelledby="historyTitle"><h2 id="historyTitle">릴리스 이력</h2><ul id="historyList"></ul><button id="historyClose">닫기</button></dialog>
+<dialog id="studioDialog" aria-labelledby="studioTitle"><h2 id="studioTitle">YAML Studio</h2>
+<form id="studioForm"><div class="studio-layout"><div><div class="vm-fields">
+<label>API 그룹·버전<select id="studioVersion"></select></label><label>자원 종류<select id="studioKind"></select></label>
+<label>자원 이름<input id="studioName" required maxlength="253" value="example"></label>
+<label id="studioNsLabel">네임스페이스<input id="studioNs" list="spaces" maxlength="63"></label>
+</div><div id="studioFields"></div></div>
+<div><label>생성된 YAML<textarea id="studioOutput" readonly spellcheck="false"></textarea></label></div></div>
+<p id="studioStatus" role="status"></p><div class="row"><button type="submit" id="studioNext" class="primary" disabled>편집기로 열기</button><button type="button" id="studioClose">취소</button></div></form></dialog>
+<dialog id="pipelineDialog" aria-labelledby="pipelineTitle"><h2 id="pipelineTitle">파이프라인 구성</h2>
+<form id="pipelineForm"><div class="vm-fields"><label>파이프라인 이름<input name="pipeline" required maxlength="63" placeholder="build-release"></label>
+<label>네임스페이스<input name="namespace" required list="spaces"></label></div>
+<div id="pipelineSteps"></div><button type="button" id="addStep">단계 추가</button><p id="pipelineError" role="alert"></p>
+<div class="row"><button type="submit" class="primary">명세 검토</button><button type="button" id="cancelPipeline">취소</button></div></form></dialog>
+<template id="pipelineStep"><fieldset><legend>실행 단계</legend><div class="vm-fields"><label>단계 이름<input data-field="name" required maxlength="50" placeholder="build"></label><label>컨테이너 이미지<input data-field="image" required placeholder="registry.example/build:v1"></label></div>
+<label>실행 명령어<textarea data-field="script" required rows="3" placeholder="셸 스크립트를 입력하세요"></textarea></label>
+<div class="row"><button type="button" data-move="up">위로</button><button type="button" data-move="down">아래로</button><button type="button" data-move="remove">단계 삭제</button></div></fieldset></template>
+<dialog id="vmSettings" aria-labelledby="vmSettingsTitle">
+ <div class="row"><h2 id="vmSettingsTitle">가상머신 관리</h2><button id="closeVmSettings" class="push">닫기</button></div>
+ <p id="vmSubject"></p><p id="vmCurrent"></p>
+ <div class="row"><button id="vmStart">시작 · Always</button><button id="vmStop">중지 · Halted</button></div>
+ <form id="resizeVM">
+  <div class="vm-fields">
+   <label>소켓당 CPU 코어<input name="cores" type="number" min="1" max="256" step="1"></label>
+   <label>메모리 (GiB)<input name="memory" type="number" min="1" step="1"></label>
+  </div>
+  <p id="vmConstraints"></p><button class="primary" type="submit">사양 변경 검토</button>
+ </form>
+ <p id="vmSettingsError" role="alert"></p>
+</dialog>
+<dialog id="vmActionDialog" aria-labelledby="vmActionTitle"><h2 id="vmActionTitle"></h2>
+<form id="vmActionForm"><p id="vmActionSource"></p><label>작업 이름<input name="job" required maxlength="63"></label>
+<label id="vmRestoreTarget" hidden>복원 대상 VM 이름<input name="target" maxlength="63"></label>
+<p id="vmActionNote"></p><p id="vmActionError" role="alert"></p>
+<div class="row"><button class="primary" type="submit">변경 사항 확인</button><button id="vmActionCancel" type="button">취소</button></div></form></dialog>
+<dialog id="vmDialog" aria-labelledby="vmTitle"><h2 id="vmTitle">가상머신 생성</h2>
+<form id="vmForm"><div class="vm-fields">
+<label>VM 이름<input name="name" required maxlength="63" pattern="[a-z0-9]([a-z0-9\-]*[a-z0-9])?" placeholder="web-vm-01"></label>
+<label>네임스페이스<input name="namespace" list="spaces" required maxlength="63"></label>
+<label>vCPU<input name="cores" type="number" min="1" max="256" value="2" required></label>
+<label>메모리 (GiB)<input name="memory" type="number" min="1" value="4" required></label>
+<label>루트 디스크<select name="disk"><option value="image">임시 컨테이너 디스크</option><option value="import">이미지를 영구 디스크로 가져오기 (CDI)</option><option value="pvc">기존 부팅 PVC</option></select></label>
+<label id="vmImage">운영체제 이미지<input name="image" placeholder="registry.example/os/fedora:version" required></label>
+<label id="vmClaim" hidden>기존 PVC 이름<input name="claim" list="vmClaims"></label>
+<label id="vmSize" hidden>루트 디스크 (GiB)<input name="size" type="number" min="1" value="30"></label>
+<label id="vmClass" hidden>StorageClass<input name="storage" list="vmClasses" placeholder="클러스터 기본값"></label>
+<label id="vmAccess" hidden>접근 모드<select name="access"><option>ReadWriteOnce</option><option>ReadWriteMany</option></select></label>
+<label>추가 Multus 네트워크<input name="network" placeholder="선택 사항 · 같은 네임스페이스의 NAD 이름"></label>
+<label>배치 노드<input name="node" list="vmNodes" placeholder="자동 배치"></label>
+<label>시작 정책<select name="policy"><option value="Always">생성 후 시작</option><option value="Halted">정지 상태로 생성</option></select></label>
+</div><datalist id="vmNodes"></datalist><datalist id="vmClaims"></datalist><datalist id="vmClasses"></datalist>
+<p id="vmError" role="alert"></p><div class="row"><button type="submit" class="primary">생성 명세 검토</button><button type="button" id="vmCancel">취소</button></div></form></dialog>
+<dialog id="namespaceDialog" aria-labelledby="namespaceTitle">
+<form id="namespaceForm">
+  <h2 id="namespaceTitle">네임스페이스 생성</h2>
+  <label>이름<input id="namespaceName" required maxlength="63" pattern="[a-z0-9]([a-z0-9\-]{0,61}[a-z0-9])?" autocomplete="off"></label>
+  <fieldset><legend>레이블</legend><div id="namespaceLabels"></div><button type="button" id="addLabel">레이블 추가</button></fieldset>
+  <div id="namespaceError" role="alert"></div>
+  <div class="row"><button type="button" id="cancelNamespace">취소</button><button type="submit" class="primary">변경 사항 확인</button></div>
+</form></dialog>
 <dialog id="chooseKind"><strong>생성할 자원 종류</strong><select aria-label="생성할 자원 종류" id="createKind"></select><div class="row"><button id="dismissKind">취소</button><button class="primary push" id="startKind">YAML 작성</button></div></dialog><dialog id="trail"><div class="row"><h2>내 작업 기록</h2><button id="hideAudit" class="push">닫기</button></div><p>현재 세션의 최근 작업을 최대 100건까지 표시합니다.</p><ul id="entries"></ul></dialog>
 <div id="overview" hidden></div><section id="panel"><form id="filters"><label id="kindLabel">자원<select id="kind"></select></label><input type="search" aria-label="자원 검색" id="search" placeholder="자원 종류, 이름, 네임스페이스 검색"><small id="watchState" hidden></small><button class="push" type="submit">↻ 새로고침</button></form>
-<p role="status" id="notice"></p><p id="scopeNote" hidden></p><div id="metrics" hidden></div><div id="charts" hidden><h3>Helm 카탈로그</h3><div class="row" id="catalog"></div><h3>릴리스</h3></div><div class="columns" id="columns"><b>이름</b><b>네임스페이스</b><b>상태 / 정보</b><b>작업</b></div><ul id="items"></ul><div id="blank" hidden></div></section>
+<p role="status" id="notice"></p><p id="scopeNote" hidden></p><div id="metrics" hidden></div><div id="charts" hidden><h3>Helm 카탈로그</h3><input id="chartFilter" type="search" aria-label="차트 검색" placeholder="차트 이름·설명 검색"><div class="row" id="catalog"></div><h3>릴리스</h3></div><div class="columns" id="columns"><b>이름</b><b>네임스페이스</b><b>상태 / 정보</b><b>작업</b></div><ul id="items"></ul><div id="blank" hidden></div></section>
 <section id="editor" hidden><div class="row"><strong id="title"></strong><button id="cancel" class="push">닫기</button></div><textarea spellcheck="false" aria-label="YAML 편집기"></textarea><button id="ssa" hidden>서버 측 적용 비교 (SSA)</button> <button class="primary" id="preview">변경 비교</button></section>
 <section id="streams" hidden><div class="row"><strong id="pod"></strong><select id="container" aria-label="컨테이너"></select><button id="follow">실시간 로그</button><button id="shell">터미널 연결</button><button id="disconnect" class="push">종료</button></div><pre id="logs"></pre><div id="tty" hidden></div></section>
 <dialog id="diff"><h2>변경 사항 확인</h2><p id="target"></p><div class="compare"><strong>현재</strong><strong>변경 후</strong><pre id="before"></pre><pre id="after"></pre></div><div class="row"><button id="back">취소</button><button class="primary" id="apply">확인 후 적용</button></div></dialog>

@@ -57,7 +57,16 @@ async function resourcePlan(ctx,b) {
   const url=path+'/'+b.name
   const current=create?null:await send(call,url)
   if(current && (!current.metadata?.uid || !current.metadata.resourceVersion))error(409,'자원 버전을 확인할 수 없습니다.')
-  if (b.action==='read') return {yaml:clean(current),containers:(current.spec?.containers||[]).map(c=>c.name)}
+  if (b.action==='read') {
+    const result={yaml:clean(current),containers:(current.spec?.containers||[]).map(c=>c.name)}
+    if(b.resource==='namespaces'){
+      const namespaceObject=structuredClone(current)
+      delete namespaceObject.status
+      delete namespaceObject.metadata.managedFields
+      result.namespaceObject=namespaceObject
+    }
+    return result
+  }
   if (b.action==='update' && obj.metadata.resourceVersion!==current.metadata.resourceVersion) error(409,'변경된 자원입니다. 다시 조회하세요.')
   if (['restart','scale','rollback','revisions'].includes(b.action)) {
     check(b.resource==='deployments')

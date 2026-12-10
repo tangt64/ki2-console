@@ -253,6 +253,36 @@ func (c cluster) allowed(ctx context.Context, r resource, b input, verb string) 
 	}
 	return 200
 }
+func resourcePhase(r resource, m obj) string {
+	phase := str(m, "status.phase", str(m, "status.state", "—"))
+	group, _, _ := strings.Cut(r.Version, "/")
+	switch {
+	case group == "tekton.dev" && (r.Kind == "PipelineRun" || r.Kind == "TaskRun"):
+		for _, v := range array(m, "status.conditions") {
+			c := object(v)
+			if str(c, "type", "") == "Succeeded" {
+				return str(c, "reason", phase)
+			}
+		}
+	case group == "kubevirt.io" && r.Kind == "VirtualMachine":
+		return str(m, "status.printableStatus", phase)
+	case group == "snapshot.kubevirt.io" && r.Kind == "VirtualMachineSnapshot":
+		if field(m, "status.readyToUse") == true {
+			return "Ready"
+		}
+	case group == "snapshot.kubevirt.io" && r.Kind == "VirtualMachineRestore":
+		if field(m, "status.complete") == true {
+			return "Completed"
+		}
+		for _, v := range array(m, "status.conditions") {
+			condition := object(v)
+			if str(condition, "type", "") == "Failure" && str(condition, "status", "") == "True" {
+				return "Failed"
+			}
+		}
+	}
+	return phase
+}
 func (c cluster) inventory(ctx context.Context, r resource, b input) (int, obj) {
 	if code := c.allowed(ctx, r, b, "list"); code != 200 {
 		return upstream(code)
@@ -265,7 +295,7 @@ func (c cluster) inventory(ctx context.Context, r resource, b input) (int, obj) 
 	rows := []obj{}
 	for _, x := range items[:min(len(items), 100)] {
 		m := object(x)
-		row := obj{"name": str(m, "metadata.name", ""), "phase": str(m, "status.phase", str(m, "status.state", "—"))}
+		row := obj{"name": str(m, "metadata.name", ""), "phase": resourcePhase(r, m)}
 		if r.Namespaced && b.Namespace == "" {
 			row["namespace"] = str(m, "metadata.namespace", "")
 		}
@@ -330,7 +360,37 @@ func clean(m obj) string {
 	b, _ := yaml.JSONToYAML(wire(copy))
 	return string(b)
 }
-func template(r resource, ns string) string {
+func (c cluster) studioTemplate(ctx context.Context, r resource, ns string) obj {
+	m := templateObject(r, ns)
+	result := obj{"kind": r.Kind, "yaml": clean(m), "manifest": m}
+	group, version, grouped := strings.Cut(r.Version, "/")
+	if !grouped || builtIn(r.plural()).ID == r.ID || r.Kind == "CustomResourceDefinition" {
+		return result
+	}
+	def := resource{"apiextensions.k8s.io/v1/customresourcedefinitions", "apiextensions.k8s.io/v1", "CustomResourceDefinition", false}
+	b := input{Name: r.plural() + "." + group}
+	if code := c.allowed(ctx, def, b, "get"); code != 200 {
+		return result
+	}
+	crd, code := c.current(ctx, def, b)
+	if code != 200 {
+		return result
+	}
+	for _, item := range array(crd, "spec.versions") {
+		entry := object(item)
+		if str(entry, "name", "") == version {
+			if schema, ok := field(entry, "schema.openAPIV3Schema.properties.spec").(map[string]any); ok {
+				result["specSchema"] = schema
+			}
+			break
+		}
+	}
+	return result
+}
+
+func template(r resource, ns string) string { return clean(templateObject(r, ns)) }
+
+func templateObject(r resource, ns string) obj {
 	meta := obj{"name": "example"}
 	if ns != "" {
 		meta["namespace"] = ns
@@ -353,5 +413,5 @@ func template(r resource, ns string) string {
 		meta["name"] = "widgets.example.org"
 		m["spec"] = obj{"group": "example.org", "scope": "Namespaced", "names": obj{"plural": "widgets", "singular": "widget", "kind": "Widget"}, "versions": []any{obj{"name": "v1", "served": true, "storage": true, "schema": obj{"openAPIV3Schema": obj{"type": "object", "properties": obj{"spec": obj{"type": "object", "properties": obj{"message": obj{"type": "string"}}}}}}}}}
 	}
-	return clean(m)
+	return m
 }

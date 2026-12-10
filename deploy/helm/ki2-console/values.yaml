@@ -1,4 +1,4 @@
-image: registry.example.invalid/ki2/console:0.2.0-alpha.5
+image: registry.example.invalid/ki2/console:0.2.0-beta.1
 createInstance: true
 replicas: 1
 terminalLab:
