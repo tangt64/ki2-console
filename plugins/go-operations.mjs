@@ -4,8 +4,9 @@ import {isAbsolute} from 'node:path'
 import {createInterface} from 'node:readline'
 import {createHash} from 'node:crypto'
 
-const goActions=new Set(['monitor','watch','catalog','releases','history','install','upgrade','helmRollback','uninstall','create','read','update','apply','delete','list','discover','template','audit','restart','scale','rollback','revisions'])
+const goActions=new Set(['log','monitor','watch','catalog','releases','history','install','upgrade','helmRollback','uninstall','create','read','update','apply','delete','list','discover','template','audit','restart','scale','rollback','revisions'])
 export function usesGo(body){
+ if(body?.action==='poll'||body?.action==='close')return typeof body.id==='string'&&body.id.startsWith('go-log-')
  return goActions.has(body?.action)||(body?.action==='confirm'&&String(body.ticket).startsWith('go-'))
 }
 

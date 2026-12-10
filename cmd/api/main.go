@@ -30,7 +30,9 @@ func reply(w http.ResponseWriter, code int, data obj) {
 	json.NewEncoder(w).Encode(data)
 }
 func gateway(base rest.Config, legacy http.Handler, audit io.Writer) http.Handler {
-	engine := newEngine(audit)
+	return newEngine(audit).gateway(base, legacy, audit)
+}
+func (engine *engine) gateway(base rest.Config, legacy http.Handler, audit io.Writer) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -170,7 +172,9 @@ func serve() error {
 			}
 		}
 	}}
-	srv := http.Server{Addr: net.JoinHostPort(env("BIND", "127.0.0.1"), env("PORT", "8080")), Handler: gateway(cfg, proxy, audit), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second}
+	engine := newEngine(audit)
+	defer engine.logs.stop()
+	srv := http.Server{Addr: net.JoinHostPort(env("BIND", "127.0.0.1"), env("PORT", "8080")), Handler: engine.gateway(cfg, proxy, audit), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second}
 	for i := 0; ; i++ {
 		if _, err := os.Stat(socket); err == nil {
 			break

@@ -22,6 +22,7 @@ test('Go 독립 서버와 터미널랩 경로가 기존 18종 자원 계약을 �
  assert.deepEqual(await goList(binary,{},42,'pods',['a','b']),[400,{error:'namespace'}])
  let commits=0
  const paths=[]
+ const feeds=new Map()
  const cluster=https.createServer({cert,key,ca:cert,requestCert:true,rejectUnauthorized:false},async(req,res)=>{
   const actor=req.headers['impersonate-user']
   if(actor){assert(req.socket.authorized);assert.equal(actor,'ki2:terminal-lab:42');assert(!req.headers.authorization)}
@@ -29,6 +30,20 @@ test('Go 독립 서버와 터미널랩 경로가 기존 18종 자원 계약을 �
   res.setHeader('content-type','application/json')
   let raw='';for await(const part of req)raw+=part
   const url=new URL(req.url,'https://localhost')
+  if(raw&&JSON.parse(raw)?.spec?.resourceAttributes?.subresource==='log'){
+   assert.equal(url.pathname,'/apis/authorization.k8s.io/v1/selfsubjectaccessreviews')
+   assert.deepEqual(JSON.parse(raw).spec.resourceAttributes,{namespace:'alpha',name:'one',verb:'get',group:'',resource:'pods',subresource:'log'})
+   res.writeHead(201);res.end('{"status":{"allowed":true}}');return
+  }
+  if(url.pathname.endsWith('/log')){
+   assert.equal(url.pathname,'/api/v1/namespaces/alpha/pods/one/log')
+   assert.deepEqual(Object.fromEntries(url.searchParams),{container:'main',follow:'true',timestamps:'true',tailLines:'200'})
+   res.setHeader('content-type','text/plain')
+   const key=actor||'standalone'
+   feeds.set(key,res)
+   res.on('close',()=>feeds.delete(key))
+   res.write('로그-비공개');return
+  }
   if(url.searchParams.get('limit')==='250'){
    assert.equal(req.method,'GET')
    assert(['/apis/metrics.k8s.io/v1beta1/namespaces/alpha/pods','/api/v1/namespaces/alpha/events','/api/v1/namespaces/alpha/pods'].includes(url.pathname))
@@ -114,6 +129,32 @@ test('Go 독립 서버와 터미널랩 경로가 기존 18종 자원 계약을 �
  assert(!JSON.stringify(snapshot).includes('private'))
  assert.deepEqual(await send(monitor),snapshot)
  assert.equal((await send({...monitor,namespace:null}))[0],400)
+ for(const call of [shared,send]){
+  const [code,{id}]=await call({action:'log',resource:'pods',namespace:'alpha',name:'one',container:'main'})
+  assert.equal(code,200);assert.match(id,/^go-log-/)
+  const poll={action:'poll',id,input:''},close={action:'close',id}
+  assert.equal((await call(poll,'other'))[0],404)
+  assert.equal((await call(close,'other'))[0],404)
+  const read=async expected=>{
+   let text=''
+   for(let i=0;i<60&&text!==expected;i++){
+    const [status,row]=await call(poll)
+    assert.equal(status,200);assert.equal(row.done,false)
+    text+=Buffer.from(row.output,'base64').toString()
+    if(text!==expected)await pause(15)
+   }
+   assert.equal(text,expected)
+  }
+  await read('로그-비공개')
+  const key=call===shared?'ki2:terminal-lab:42':'standalone'
+  feeds.get(key).write('next')
+  await read('next')
+  assert.equal((await call(close))[0],200)
+  assert.equal((await call(poll))[0],404)
+  for(let i=0;i<60&&feeds.has(key);i++)await pause(15)
+  assert(!feeds.has(key))
+  assert(!JSON.stringify(await call({action:'audit'})).includes('로그-비공개'))
+ }
  const [a,preview]=await shared(change)
  assert.equal(a,200);assert.match(preview.ticket,/^go-/);assert.equal(commits,0)
  const ticket={action:'confirm',ticket:preview.ticket}

@@ -125,7 +125,7 @@ export function portal({ root, chart, image, find, inspect, context, authorize, 
             const [,older]=await operate({actor},{action:'audit'})
             data.items=[...data.items,...older.items].sort((a,b)=>b.time-a.time).slice(0,100)
           }
-          await audit(req,record,req.body.action,status,req.body.namespace)
+          if(req.body.action!=='poll'||status!==200)await audit(req,record,req.body.action,status,req.body.namespace)
           return res.status(status).json(data)
         }
         const [status,data]=await operate({actor,transport,call:local?null:client(conn,row.userId),

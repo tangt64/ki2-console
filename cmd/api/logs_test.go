@@ -1,0 +1,120 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+)
+
+func TestLogLimitsAndExpiry(t *testing.T) {
+	var p logPool
+	defer p.stop()
+	s, ctx := p.reserve("a")
+	for i := 1; i < 4; i++ {
+		p.reserve("a")
+	}
+	if extra, _ := p.reserve("a"); extra != nil {
+		t.Fatal("user limit")
+	}
+	for i := 4; i < 64; i++ {
+		if v, _ := p.reserve(fmt.Sprint(i)); v == nil {
+			t.Fatal(i)
+		}
+	}
+	if extra, _ := p.reserve("extra"); extra != nil {
+		t.Fatal("pool limit")
+	}
+	p.mu.Lock()
+	s.idle = time.Now().Add(-time.Second)
+	p.mu.Unlock()
+	p.expire(s)
+	select {
+	case <-ctx.Done():
+	default:
+		t.Fatal("idle stream still live")
+	}
+	s, ctx = p.reserve("b")
+	p.mu.Lock()
+	s.deadline = time.Now()
+	p.mu.Unlock()
+	if code, _ := p.control("b", input{Action: "poll", ID: s.id}); code != 404 || ctx.Err() == nil {
+		t.Fatal("absolute expiry")
+	}
+}
+func TestLogDrain(t *testing.T) {
+	var p logPool
+	defer p.stop()
+	for _, size := range []int{0, 9, logBuffer, logBuffer + 1} {
+		s, _ := p.reserve("a")
+		p.read(s, io.NopCloser(bytes.NewReader(bytes.Repeat([]byte("x"), size))))
+		b := input{Action: "poll", ID: s.id}
+		status, res := p.control("a", b)
+		if status != 200 || res["done"] != true || len(res["output"].([]byte)) != min(size, logBuffer) {
+			t.Fatal(size, status)
+		}
+		if status, _ := p.control("a", b); status != 404 {
+			t.Fatal("drained twice")
+		}
+	}
+}
+func TestLogAccess(t *testing.T) {
+	e := newEngine(io.Discard)
+	defer e.logs.stop()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "POST" {
+			t.Error("followed despite denial")
+		}
+		fmt.Fprint(w, `{"status":{"allowed":true,"evaluationError":"unknown"}}`)
+	}))
+	defer srv.Close()
+	c := cluster{srv.Client(), srv.URL}
+	b := input{Action: "log", Resource: "pods", Name: "p", Namespace: "team", Container: "main"}
+	if code, _ := e.operate(t.Context(), c, "a", b); code != 403 {
+		t.Fatal(code)
+	}
+	for _, bad := range []string{"", "../pod", "a..b", "a?follow=true"} {
+		b.Name = bad
+		if code, _ := e.operate(t.Context(), c, "a", b); code != 400 {
+			t.Fatal(code)
+		}
+	}
+	if len(e.logs.active) != 0 {
+		t.Fatal("reservation leak")
+	}
+	if !legacyAction(input{Action: "poll", ID: "exec-id"}) || legacyAction(input{Action: "close", ID: "go-log-1"}) {
+		t.Fatal("stream dispatch")
+	}
+}
+func TestLogShutdown(t *testing.T) {
+	e := newEngine(io.Discard)
+	closed := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "POST" {
+			fmt.Fprint(w, `{"status":{"allowed":true}}`)
+			return
+		}
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+		close(closed)
+	}))
+	defer srv.Close()
+	defer e.logs.stop()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	code, out := e.operate(ctx, cluster{srv.Client(), srv.URL}, "a", input{Action: "log", Resource: "pods", Name: "p", Namespace: "ns", Container: "main"})
+	if code != 200 {
+		t.Fatal(code, out)
+	}
+	cancel()
+	e.logs.stop()
+	select {
+	case <-closed:
+	case <-time.After(2 * time.Second):
+		t.Fatal("upstream still open")
+	}
+}
