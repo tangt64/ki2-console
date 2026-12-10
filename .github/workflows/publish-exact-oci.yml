@@ -14,12 +14,13 @@ jobs:
       - name: 검증된 OCI 매니페스트를 GitHub Packages에 복사
         shell: bash
         env:
+          KI2_OCI_ASSET_URL: ${{ secrets.KI2_OCI_READER_476095747 }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP"
           command -v skopeo >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y skopeo; }
-          gh api -H 'Accept: application/octet-stream' /repos/tangt64/ki2-console/releases/assets/858329578 > ki2.oci
+          curl --fail --silent --show-error --proto "=https" "$KI2_OCI_ASSET_URL" -o ki2.oci
           echo 'fdadb70f907600718adee2532ed553b328cd563246fbd7f7b647af6994dd646e  ki2.oci' | sha256sum -c -
           expected=sha256:a3d24987ae58eeaaeac1d8a1d4be8df249d3873165c1a81034cdc50fe5d5b2cb
           target=docker://ghcr.io/tangt64/ki2-console:0.2.0-alpha.5
