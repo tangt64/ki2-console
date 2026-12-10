@@ -28,6 +28,10 @@ import (
 	"sigs.k8s.io/yaml"
 )
 
+// Match the Helm CLI field manager when adopting a CLI-managed release.
+// Set once before serving requests. Never force ownership from other controllers.
+func init() { helmkube.ManagedFieldsManager = "helm" }
+
 type sdkKey struct{}
 type getter struct {
 	cfg *rest.Config
@@ -150,6 +154,12 @@ func releaseInfo(a *action.Configuration, b input) (int, obj) {
 	}
 	return 200, obj{"items": out}
 }
+func uninstallAction(a *action.Configuration) *action.Uninstall {
+	u := action.NewUninstall(a)
+	u.Timeout = 3 * time.Minute
+	u.WaitStrategy = helmkube.LegacyStrategy
+	return u
+}
 func helmErr(err error) (int, obj) {
 	if errors.Is(err, driver.ErrReleaseNotFound) {
 		return upstream(404)
@@ -200,7 +210,10 @@ func deployChart(ctx context.Context, a *action.Configuration, b input, ch chart
 	}
 	u := action.NewUpgrade(a)
 	u.Namespace = b.Namespace
-	u.ResetValues = true
+	// Provisioning only supplies a subset of chart values. Preserve existing
+	// operator-managed settings while accepting new chart defaults.
+	u.ResetValues = !bootstrap
+	u.ResetThenReuseValues = bootstrap
 	u.RollbackOnFailure = bootstrap
 	u.Timeout = 3 * time.Minute
 	u.WaitStrategy = helmkube.LegacyStrategy
@@ -286,8 +299,7 @@ func (e *engine) helm(ctx context.Context, actor string, b input, approved *chan
 	}
 	switch b.Action {
 	case "uninstall":
-		u := action.NewUninstall(a)
-		u.Timeout = 3 * time.Minute
+		u := uninstallAction(a)
 		_, err = u.Run(b.Name)
 	case "helmRollback":
 		r := action.NewRollback(a)
