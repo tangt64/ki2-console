@@ -10,44 +10,46 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf16"
 )
 
-const logIdle = 15 * time.Second
-const logLife = 15 * time.Minute
-const logBuffer = 1 << 20
+const streamIdle = 15 * time.Second
+const streamLife = 15 * time.Minute
+const streamBuffer = 1 << 20
 
 // A stream belongs to one engine across HTTP requests. Its reader never writes
 // to an HTTP response or to the portal worker's stdout.
-type logPool struct {
+type streamPool struct {
 	mu      sync.Mutex
-	active  map[string]*podLog
+	active  map[string]*podStream
 	stopped bool
-	readers sync.WaitGroup
+	workers sync.WaitGroup
 }
-type podLog struct {
+type podStream struct {
 	id, actor      string
 	cancel         context.CancelFunc
 	idle, deadline time.Time
 	timer          *time.Timer
 	data           []byte
 	done           bool
+	stdin          chan string
 }
 
-func (p *logPool) remove(s *podLog) {
+func (p *streamPool) remove(s *podStream) {
 	delete(p.active, s.id)
 	s.timer.Stop()
 	s.cancel()
 }
-func (p *logPool) stop() {
+func (p *streamPool) stop() {
 	p.mu.Lock()
 	p.stopped = true
 	for _, s := range p.active {
 		p.remove(s)
 	}
 	p.mu.Unlock()
-	p.readers.Wait()
+	p.workers.Wait()
 }
-func (p *logPool) expire(s *podLog) {
+func (p *streamPool) expire(s *podStream) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.active[s.id] != s {
@@ -61,7 +63,7 @@ func (p *logPool) expire(s *podLog) {
 		s.timer.Reset(remaining)
 	}
 }
-func (p *logPool) reserve(actor string) (*podLog, context.Context) {
+func (p *streamPool) reserve(actor, action string) (*podStream, context.Context) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.stopped || len(p.active) >= 64 {
@@ -77,18 +79,18 @@ func (p *logPool) reserve(actor string) (*podLog, context.Context) {
 		return nil, nil
 	}
 	if p.active == nil {
-		p.active = make(map[string]*podLog)
+		p.active = make(map[string]*podStream)
 	}
 	var token [24]byte
 	rand.Read(token[:])
 	ctx, cancel := context.WithCancel(context.Background())
 	now := time.Now()
-	s := &podLog{id: "go-log-" + hex.EncodeToString(token[:]), actor: actor, cancel: cancel, idle: now.Add(logIdle), deadline: now.Add(logLife)}
+	s := &podStream{id: "go-" + action + "-" + hex.EncodeToString(token[:]), actor: actor, cancel: cancel, idle: now.Add(streamIdle), deadline: now.Add(streamLife)}
 	p.active[s.id] = s
-	s.timer = time.AfterFunc(logIdle, func() { p.expire(s) })
+	s.timer = time.AfterFunc(streamIdle, func() { p.expire(s) })
 	return s, ctx
 }
-func (p *logPool) control(actor string, b input) (int, obj) {
+func (p *streamPool) control(actor string, b input) (int, obj) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	s := p.active[b.ID]
@@ -99,7 +101,17 @@ func (p *logPool) control(actor string, b input) (int, obj) {
 				p.remove(s)
 				return 200, obj{}
 			}
-			s.idle = now.Add(logIdle)
+			if s.stdin != nil && !s.done && b.Input != "" {
+				if len(b.Input) > 65536 || len(utf16.Encode([]rune(b.Input))) > 16384 {
+					return failure(400, "입력이 너무 깁니다.")
+				}
+				select {
+				case s.stdin <- b.Input:
+				default:
+					return upstream(429)
+				}
+			}
+			s.idle = now.Add(streamIdle)
 			data := s.data
 			s.data = nil
 			if s.done {
@@ -114,31 +126,32 @@ func (p *logPool) control(actor string, b input) (int, obj) {
 	}
 	return failure(404, "세션이 만료되었습니다.")
 }
-func (p *logPool) read(s *podLog, body io.ReadCloser) {
+func (p *streamPool) read(s *podStream, body io.ReadCloser) {
 	defer body.Close()
 	defer s.cancel()
 	buf := make([]byte, 32<<10)
 	for {
 		n, err := body.Read(buf)
-		p.mu.Lock()
-		if p.active[s.id] != s {
-			p.mu.Unlock()
-			return
-		}
-		if len(s.data)+n > logBuffer {
-			s.done = true
-		} else {
-			s.data = append(s.data, buf[:n]...)
-			s.done = err != nil
-		}
-		done := s.done
-		p.mu.Unlock()
-		if done {
+		if !p.push(s, buf[:n], err != nil) {
 			return
 		}
 	}
 }
-func (e *engine) openLog(ctx context.Context, c cluster, actor string, b input) (int, obj) {
+func (p *streamPool) push(s *podStream, chunk []byte, done bool) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.active[s.id] != s {
+		return false
+	}
+	if len(s.data)+len(chunk) > streamBuffer {
+		s.done = true
+		return false
+	}
+	s.data = append(s.data, chunk...)
+	s.done = done
+	return !done
+}
+func (e *engine) openStream(ctx context.Context, c cluster, actor string, b input) (int, obj) {
 	if b.Resource != "pods" || !namespaces.MatchString(b.Namespace) || !namespaces.MatchString(b.Container) {
 		return upstream(400)
 	}
@@ -150,8 +163,8 @@ func (e *engine) openLog(ctx context.Context, c cluster, actor string, b input) 
 	if e.record(actor, b, "", 102) != nil {
 		return upstream(502)
 	}
-	p := &e.logs
-	s, streamCtx := p.reserve(actor)
+	p := &e.streams
+	s, streamCtx := p.reserve(actor, b.Action)
 	if s == nil {
 		return upstream(429)
 	}
@@ -164,11 +177,20 @@ func (e *engine) openLog(ctx context.Context, c cluster, actor string, b input) 
 		}
 	}()
 	attr := obj{"namespace": b.Namespace, "resource": "pods", "subresource": "log", "verb": "get", "name": b.Name, "group": ""}
+	if b.Action == "exec" {
+		attr["subresource"] = "exec"
+		attr["verb"] = "create"
+	}
 	decision, status := c.call(ctx, "POST", "/apis/authorization.k8s.io/v1/selfsubjectaccessreviews", wire(obj{
 		"apiVersion": "authorization.k8s.io/v1", "kind": "SelfSubjectAccessReview", "spec": obj{"resourceAttributes": attr},
 	}))
 	if status != 200 || field(decision, "status.allowed") != true || field(decision, "status.denied") == true || str(decision, "status.evaluationError", "") != "" {
 		return upstream(403)
+	}
+	if b.Action == "exec" {
+		code, out := p.terminal(ctx, streamCtx, s, b)
+		opened = code == 200
+		return code, out
 	}
 	q := url.Values{"container": {b.Container}, "follow": {"true"}, "timestamps": {"true"}, "tailLines": {"200"}}
 	req, err := http.NewRequestWithContext(streamCtx, "GET", c.host+"/api/v1/namespaces/"+b.Namespace+"/pods/"+b.Name+"/log?"+q.Encode(), nil)
@@ -198,8 +220,8 @@ func (e *engine) openLog(ctx context.Context, c cluster, actor string, b input) 
 		res.Body.Close()
 		return upstream(502)
 	}
-	s.idle = time.Now().Add(logIdle)
-	p.readers.Go(func() { p.read(s, res.Body) })
+	s.idle = time.Now().Add(streamIdle)
+	p.workers.Go(func() { p.read(s, res.Body) })
 	opened = true
 	p.mu.Unlock()
 	return 200, obj{"id": s.id}

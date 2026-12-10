@@ -19,9 +19,7 @@ import (
 func legacyAction(b input) bool {
 	switch b.Action {
 	case "poll", "close":
-		return !strings.HasPrefix(b.ID, "go-log-")
-	case "exec":
-		return true
+		return !strings.HasPrefix(b.ID, "go-log-") && !strings.HasPrefix(b.ID, "go-exec-")
 	case "confirm":
 		return !strings.HasPrefix(b.Ticket, "go-")
 	}
@@ -94,7 +92,7 @@ func (e *engine) portal(p portalRequest) (int, obj) {
 }
 func portalOps() error {
 	engine := newEngine(os.Stderr)
-	defer engine.logs.stop()
+	defer engine.streams.stop()
 	scanner := bufio.NewScanner(os.Stdin)
 	scanner.Buffer(make([]byte, 65536), 2<<20)
 	enc := json.NewEncoder(os.Stdout)

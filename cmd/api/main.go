@@ -173,7 +173,7 @@ func serve() error {
 		}
 	}}
 	engine := newEngine(audit)
-	defer engine.logs.stop()
+	defer engine.streams.stop()
 	srv := http.Server{Addr: net.JoinHostPort(env("BIND", "127.0.0.1"), env("PORT", "8080")), Handler: engine.gateway(cfg, proxy, audit), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second}
 	for i := 0; ; i++ {
 		if _, err := os.Stat(socket); err == nil {

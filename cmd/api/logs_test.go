@@ -12,21 +12,21 @@ import (
 )
 
 func TestLogLimitsAndExpiry(t *testing.T) {
-	var p logPool
+	var p streamPool
 	defer p.stop()
-	s, ctx := p.reserve("a")
+	s, ctx := p.reserve("a", "log")
 	for i := 1; i < 4; i++ {
-		p.reserve("a")
+		p.reserve("a", "log")
 	}
-	if extra, _ := p.reserve("a"); extra != nil {
+	if extra, _ := p.reserve("a", "log"); extra != nil {
 		t.Fatal("user limit")
 	}
 	for i := 4; i < 64; i++ {
-		if v, _ := p.reserve(fmt.Sprint(i)); v == nil {
+		if v, _ := p.reserve(fmt.Sprint(i), "log"); v == nil {
 			t.Fatal(i)
 		}
 	}
-	if extra, _ := p.reserve("extra"); extra != nil {
+	if extra, _ := p.reserve("extra", "log"); extra != nil {
 		t.Fatal("pool limit")
 	}
 	p.mu.Lock()
@@ -38,7 +38,7 @@ func TestLogLimitsAndExpiry(t *testing.T) {
 	default:
 		t.Fatal("idle stream still live")
 	}
-	s, ctx = p.reserve("b")
+	s, ctx = p.reserve("b", "log")
 	p.mu.Lock()
 	s.deadline = time.Now()
 	p.mu.Unlock()
@@ -47,14 +47,14 @@ func TestLogLimitsAndExpiry(t *testing.T) {
 	}
 }
 func TestLogDrain(t *testing.T) {
-	var p logPool
+	var p streamPool
 	defer p.stop()
-	for _, size := range []int{0, 9, logBuffer, logBuffer + 1} {
-		s, _ := p.reserve("a")
+	for _, size := range []int{0, 9, streamBuffer, streamBuffer + 1} {
+		s, _ := p.reserve("a", "log")
 		p.read(s, io.NopCloser(bytes.NewReader(bytes.Repeat([]byte("x"), size))))
 		b := input{Action: "poll", ID: s.id}
 		status, res := p.control("a", b)
-		if status != 200 || res["done"] != true || len(res["output"].([]byte)) != min(size, logBuffer) {
+		if status != 200 || res["done"] != true || len(res["output"].([]byte)) != min(size, streamBuffer) {
 			t.Fatal(size, status)
 		}
 		if status, _ := p.control("a", b); status != 404 {
@@ -64,7 +64,7 @@ func TestLogDrain(t *testing.T) {
 }
 func TestLogAccess(t *testing.T) {
 	e := newEngine(io.Discard)
-	defer e.logs.stop()
+	defer e.streams.stop()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != "POST" {
 			t.Error("followed despite denial")
@@ -83,7 +83,7 @@ func TestLogAccess(t *testing.T) {
 			t.Fatal(code)
 		}
 	}
-	if len(e.logs.active) != 0 {
+	if len(e.streams.active) != 0 {
 		t.Fatal("reservation leak")
 	}
 	if !legacyAction(input{Action: "poll", ID: "exec-id"}) || legacyAction(input{Action: "close", ID: "go-log-1"}) {
@@ -103,7 +103,7 @@ func TestLogShutdown(t *testing.T) {
 		close(closed)
 	}))
 	defer srv.Close()
-	defer e.logs.stop()
+	defer e.streams.stop()
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	code, out := e.operate(ctx, cluster{srv.Client(), srv.URL}, "a", input{Action: "log", Resource: "pods", Name: "p", Namespace: "ns", Container: "main"})
@@ -111,7 +111,7 @@ func TestLogShutdown(t *testing.T) {
 		t.Fatal(code, out)
 	}
 	cancel()
-	e.logs.stop()
+	e.streams.stop()
 	select {
 	case <-closed:
 	case <-time.After(2 * time.Second):

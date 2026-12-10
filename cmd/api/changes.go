@@ -24,7 +24,7 @@ type change struct {
 	payload               []byte
 }
 type engine struct {
-	logs    logPool
+	streams streamPool
 	state   *sharedState
 	mu      sync.Mutex
 	plans   map[string]change
@@ -158,8 +158,8 @@ func (e *engine) operate(ctx context.Context, c cluster, actor string, b input) 
 			return
 		}
 		if e.record(actor, b, stage, code) != nil {
-			if b.Action == "log" && code == 200 {
-				e.logs.control(actor, input{Action: "close", ID: out["id"].(string)})
+			if (b.Action == "log" || b.Action == "exec") && code == 200 {
+				e.streams.control(actor, input{Action: "close", ID: out["id"].(string)})
 			}
 			if issued != "" {
 				e.take(actor, issued)
@@ -211,10 +211,10 @@ func (e *engine) operate(ctx context.Context, c cluster, actor string, b input) 
 		return 200, obj{"ok": true}
 	}
 	switch b.Action {
-	case "log":
-		return e.openLog(ctx, c, actor, b)
+	case "log", "exec":
+		return e.openStream(ctx, c, actor, b)
 	case "poll", "close":
-		return e.logs.control(actor, b)
+		return e.streams.control(actor, b)
 	}
 	if b.Action == "monitor" {
 		return c.monitor(ctx, b.Namespace)

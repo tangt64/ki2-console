@@ -5,6 +5,7 @@ import {mkdtempSync,readFileSync,rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import https from 'node:https'
+import {WebSocketServer} from 'ws'
 import {once} from 'node:events'
 import {setTimeout as pause} from 'node:timers/promises'
 import {resources,listResources} from '../server/kube.mjs'
@@ -30,6 +31,11 @@ test('Go 독립 서버와 터미널랩 경로가 기존 18종 자원 계약을 �
   res.setHeader('content-type','application/json')
   let raw='';for await(const part of req)raw+=part
   const url=new URL(req.url,'https://localhost')
+  if(raw&&JSON.parse(raw)?.spec?.resourceAttributes?.subresource==='exec'){
+   assert.equal(url.pathname,'/apis/authorization.k8s.io/v1/selfsubjectaccessreviews')
+   assert.deepEqual(JSON.parse(raw).spec.resourceAttributes,{namespace:'alpha',name:'one',verb:'create',group:'',resource:'pods',subresource:'exec'})
+   res.writeHead(201);res.end('{"status":{"allowed":true}}');return
+  }
   if(raw&&JSON.parse(raw)?.spec?.resourceAttributes?.subresource==='log'){
    assert.equal(url.pathname,'/apis/authorization.k8s.io/v1/selfsubjectaccessreviews')
    assert.deepEqual(JSON.parse(raw).spec.resourceAttributes,{namespace:'alpha',name:'one',verb:'get',group:'',resource:'pods',subresource:'log'})
@@ -60,6 +66,30 @@ test('Go 독립 서버와 터미널랩 경로가 기존 18종 자원 계약을 �
   }
   paths.push([url.pathname+url.search,raw?JSON.parse(raw).spec.resourceAttributes:null])
   res.end(JSON.stringify(raw?{kind:'SelfSubjectAccessReview',apiVersion:'authorization.k8s.io/v1',status:{allowed:true}}:{kind:'List',apiVersion:'v1',items:[item]}))
+ })
+ const terminals=new WebSocketServer({server:cluster})
+ t.after(()=>{for(const client of terminals.clients)client.terminate();terminals.close()})
+ terminals.on('connection',(socket,req)=>{
+  const url=new URL(req.url,'https://localhost')
+  assert.equal(url.pathname,'/api/v1/namespaces/alpha/pods/one/exec')
+  assert.deepEqual([...url.searchParams.getAll('command')],['/bin/sh'])
+  assert.deepEqual(Object.fromEntries(url.searchParams),{container:'main',command:'/bin/sh',stdin:'true',stdout:'true',tty:'true'})
+  const user=req.headers['impersonate-user']
+  if(user){assert.equal(user,'ki2:terminal-lab:42');assert(req.socket.authorized);assert(!req.headers.authorization)}
+  else assert.equal(req.headers.authorization,'Bearer sample')
+  assert.equal(socket.protocol,'v4.channel.k8s.io')
+  let ready=false
+  socket.on('message',(msg,binary)=>{
+   assert(binary)
+   if(!ready){
+    assert.equal(msg[0],4);assert.deepEqual(JSON.parse(msg.subarray(1)),{Width:80,Height:24})
+    ready=true;return
+   }
+   assert.equal(msg[0],0)
+   assert.equal(msg.subarray(1).toString(),'private-입력')
+   socket.send(Buffer.from([1,65]));socket.send(Buffer.from([2,66]))
+   if(user)socket.send(Buffer.from([3,67]))
+  })
  })
  cluster.listen(0,'127.0.0.1');await once(cluster,'listening')
  t.after(()=>{cluster.closeAllConnections();cluster.close()})
@@ -154,6 +184,26 @@ test('Go 독립 서버와 터미널랩 경로가 기존 18종 자원 계약을 �
   for(let i=0;i<60&&feeds.has(key);i++)await pause(15)
   assert(!feeds.has(key))
   assert(!JSON.stringify(await call({action:'audit'})).includes('로그-비공개'))
+ }
+ for(const call of [shared,send]){
+  const [status,{id}]=await call({action:'exec',resource:'pods',namespace:'alpha',name:'one',container:'main'})
+  assert.equal(status,200);assert.match(id,/^go-exec-/)
+  const poll={action:'poll',id},close={action:'close',id}
+  assert.equal((await call({...poll,input:'foreign'},'other'))[0],404)
+  assert.equal((await call(close,'other'))[0],404)
+  let output='',done=false
+  for(let i=0;i<60&&!done;i++){
+   const [code,row]=await call({...poll,input:i===0?'private-입력':''})
+   assert.equal(code,200);output+=Buffer.from(row.output,'base64').toString();done=row.done
+   if(call===send&&output==='AB')break
+   await pause(15)
+  }
+  assert.equal(output,'AB');assert.equal(done,call===shared)
+  if(!done)assert.equal((await call(close))[0],200)
+  assert.equal((await call(poll))[0],404)
+  for(let i=0;i<60&&terminals.clients.size;i++)await pause(15)
+  assert.equal(terminals.clients.size,0)
+  assert(!JSON.stringify(await call({action:'audit'})).includes('private-입력'))
  }
  const [a,preview]=await shared(change)
  assert.equal(a,200);assert.match(preview.ticket,/^go-/);assert.equal(commits,0)

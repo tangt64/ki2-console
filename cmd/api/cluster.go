@@ -20,7 +20,7 @@ import (
 )
 
 type input struct {
-	ID, Container                                            string
+	ID, Container, Input                                     string
 	Chart, Values, Cursor                                    string
 	Action, Resource, Namespace, Name, YAML, Ticket, Version string
 	Replicas                                                 *int32
