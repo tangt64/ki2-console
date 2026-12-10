@@ -29,6 +29,12 @@ test('Go 독립 서버와 터미널랩 경로가 기존 18종 자원 계약을 �
   res.setHeader('content-type','application/json')
   let raw='';for await(const part of req)raw+=part
   const url=new URL(req.url,'https://localhost')
+  if(url.searchParams.get('limit')==='250'){
+   assert.equal(req.method,'GET')
+   assert(['/apis/metrics.k8s.io/v1beta1/namespaces/alpha/pods','/api/v1/namespaces/alpha/events','/api/v1/namespaces/alpha/pods'].includes(url.pathname))
+   res.end(JSON.stringify({items:[{metadata:{name:'grafana-0',namespace:'alpha'},containers:[{usage:{cpu:'5m',memory:'1Mi'}}],message:'private'}]}))
+   return
+  }
   if(!url.pathname.endsWith('/configmaps')||req.method!=='POST')assert.equal(url.searchParams.get('timeout'),'12s')
   url.searchParams.delete('timeout')
   if(req.method==='POST'&&url.pathname==='/api/v1/namespaces/alpha/configmaps'){
@@ -99,6 +105,15 @@ test('Go 독립 서버와 터미널랩 경로가 기존 18종 자원 계약을 �
   const response=await fetch(base+'/api/operations',{method:'POST',headers:{...headers,Authorization:'Bearer '+token},body:JSON.stringify(body)})
   return [response.status,await response.json()]
  }
+ const monitor={action:'monitor',namespace:'alpha'}
+ assert.equal((await shared(monitor,''))[0],401)
+ const snapshot=await shared(monitor)
+ assert.equal(snapshot[0],200)
+ assert.equal(snapshot[1].pods.items[0].cpu,5)
+ assert.equal(snapshot[1].nodes,null)
+ assert(!JSON.stringify(snapshot).includes('private'))
+ assert.deepEqual(await send(monitor),snapshot)
+ assert.equal((await send({...monitor,namespace:null}))[0],400)
  const [a,preview]=await shared(change)
  assert.equal(a,200);assert.match(preview.ticket,/^go-/);assert.equal(commits,0)
  const ticket={action:'confirm',ticket:preview.ticket}

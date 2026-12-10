@@ -206,6 +206,9 @@ func (e *engine) operate(ctx context.Context, c cluster, actor string, b input) 
 		}
 		return 200, obj{"ok": true}
 	}
+	if b.Action == "monitor" {
+		return c.monitor(ctx, b.Namespace)
+	}
 	if helmAction(b.Action) {
 		if b.Action != "catalog" && b.Action != "releases" && b.Action != "history" {
 			stage = "preview"

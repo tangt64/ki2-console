@@ -25,6 +25,27 @@ type input struct {
 	Replicas                                                 *int32
 	Revision                                                 any
 }
+
+// A JSON null namespace must not silently widen a scoped query.
+func (b *input) UnmarshalJSON(raw []byte) error {
+	type plain input
+	var v struct {
+		*plain
+		Namespace json.RawMessage
+	}
+	v.plain = (*plain)(b)
+	if err := json.Unmarshal(raw, &v); err != nil {
+		return err
+	}
+	if v.Namespace != nil {
+		if bytes.Equal(v.Namespace, []byte("null")) {
+			return errors.New("invalid namespace")
+		}
+		return json.Unmarshal(v.Namespace, &b.Namespace)
+	}
+	return nil
+}
+
 type resource struct {
 	ID         string `json:"id"`
 	Version    string `json:"version"`

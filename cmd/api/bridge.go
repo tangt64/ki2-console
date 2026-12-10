@@ -18,7 +18,7 @@ import (
 
 func legacyAction(b input) bool {
 	switch b.Action {
-	case "monitor", "log", "exec", "poll", "close":
+	case "log", "exec", "poll", "close":
 		return true
 	case "confirm":
 		return !strings.HasPrefix(b.Ticket, "go-")
