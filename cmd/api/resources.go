@@ -192,5 +192,9 @@ func list(ctx context.Context, client dynamic.Interface, kind, ns string) (int, 
 		}
 		rows = append(rows, row)
 	}
-	return 200, obj{"items": rows, "truncated": page.GetContinue() != "" || len(page.Items) > 100}
+	resultPage := obj{"items": rows, "truncated": page.GetContinue() != "" || len(page.Items) > 100}
+	if page.GetResourceVersion() != "" {
+		resultPage["cursor"] = page.GetResourceVersion()
+	}
+	return 200, resultPage
 }

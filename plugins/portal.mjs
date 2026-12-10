@@ -53,7 +53,7 @@ export function portal({ root, chart, image, find, inspect, context, authorize, 
       if (!ready(live)) return
       const conn = await context(record,row.uid)
       if (row.state !== 'waiting') {
-        await deploy({connection:conn,userId:row.userId,chart,image,pullSecret,allNamespaces,reconcileBinding})
+        await deploy({goBinary,connection:conn,userId:row.userId,chart,image,pullSecret,allNamespaces,reconcileBinding})
         row.state = 'waiting'
         save(row)
       }

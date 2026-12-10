@@ -241,8 +241,40 @@ async function inventory(resource,space,global,g){
  }
 }
 
-async function api(body) {
-  const response=await fetch('./api/operations',{method:'POST',headers:{'Content-Type':'application/json','X-KI2-Action':'1'},body:JSON.stringify(body),cache:'no-store'})
+async function followResource(resource,space,global,data,g){
+ if(!goEnabled||!data.cursor||data.partial||data.truncated)return
+ const status=$('#watchState')
+ status.hidden=false
+ const signal=listController.signal
+ let cursor=data.cursor
+ while(g===generation&&!signal.aborted){
+  if(document.hidden||!editor.hidden||dlg.open||!$('#streams').hidden){
+   status.textContent='실시간 갱신 일시 중지'
+   await new Promise(resolve=>setTimeout(resolve,1200));continue
+  }
+  status.textContent='● 실시간'
+  try{
+   const event=await api({action:'watch',resource,namespace:space,cursor},signal)
+   if(g!==generation)return
+   if(event.refresh){
+    const next=await getList(resource,space)
+    if(g!==generation)return
+    if(!editor.hidden||dlg.open||!$('#streams').hidden)continue
+    list.replaceChildren();renderPage(resource,space,global,next,g);filter()
+    if(!next.cursor||next.truncated){status.textContent='수동 갱신';return}
+    cursor=next.cursor
+   }else{cursor=event.cursor||cursor}
+   await new Promise(resolve=>setTimeout(resolve,500))
+  }catch(e){
+   if(g!==generation||signal.aborted)return
+   if(e.status===403||e.status===401){status.textContent='실시간 권한 없음 · 수동 갱신';return}
+   status.textContent='연결 재시도 중'
+   await new Promise(resolve=>setTimeout(resolve,5000))
+  }
+ }
+}
+async function api(body,signal) {
+  const response=await fetch('./api/operations',{signal,method:'POST',headers:{'Content-Type':'application/json','X-KI2-Action':'1'},body:JSON.stringify(body),cache:'no-store'})
   const data=await response.json().catch(()=>({}))
   if(!response.ok)throw Object.assign(Error(data.error||data.message||'요청 실패 · '+response.status),{status:response.status})
   return data
@@ -442,6 +474,7 @@ async function refresh(){
   catch(e){if(g!==generation)return;throw e}
   if(g!==generation)return
   renderPage(kind.value,space,ns.disabled,data,g)
+  void followResource(kind.value,space,ns.disabled,data,g)
   list.dataset.note=(data.partial?' · 권한이 확인된 범위만 표시':'')+(data.truncated?' · 일부 결과만 표시됨. 범위를 좁혀 보세요.':'')
   filter()
 }
@@ -506,6 +539,7 @@ bind('disconnect',()=>{disconnect();$('#streams').hidden=true;message('연결 �
 $('#container').onchange=disconnect
 window.addEventListener('pagehide',disconnect)
 function reset(){
+  $('#watchState').hidden=true
   clearTimeout(pollTimer)
   $('#monitor').classList.toggle('active',monitoring)
   $('#metrics').hidden=!monitoring

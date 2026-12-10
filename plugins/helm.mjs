@@ -35,12 +35,20 @@ export function portalClient(connection, userId) {
 }
 
 // Rebuild a minimal kubeconfig. Never pass source plugins, paths or proxy settings to Helm.
-export async function install({ connection, userId, image, chart, execute = run, pullSecret = "", allNamespaces = false, reconcileBinding = false }) {
+export async function install({ goBinary, connection, userId, image, chart, execute = run, pullSecret = "", allNamespaces = false, reconcileBinding = false }) {
   if (!imageOK(image) || !Number.isSafeInteger(userId) || userId < 1 || !isAbsolute(chart)) throw Error('Invalid release')
   if(pullSecret&&!/^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$/.test(pullSecret))throw Error('Invalid pull secret')
   if(typeof allNamespaces!=='boolean'||typeof reconcileBinding!=='boolean')throw Error('Invalid access policy')
   const { server, ca, cert, key } = connection
   const data = b => b.toString('base64')
+  if(goBinary){
+    if(!isAbsolute(goBinary))throw Error('Invalid Go binary')
+    const body={server:server.origin,ca:data(ca),cert:data(cert),key:data(key),chart,image,userID:userId,pullSecret,allNamespaces,reconcileBinding,alerts:process.env.KI2_AUTO_ALERTS==='true'}
+    return new Promise((resolve,reject)=>{
+      const child=execFile(goBinary,['bootstrap'],{timeout:240000,windowsHide:true,env:{PATH:process.env.PATH}},err=>err?reject(Error('Helm SDK installation failed')):resolve())
+      child.stdin.on('error',()=>{});child.stdin.end(JSON.stringify(body))
+    })
+  }
   const config = { apiVersion:'v1', kind:'Config', 'current-context':'ki2',
     clusters:[{name:'workload',cluster:{server:server.origin,'certificate-authority-data':data(ca)}}],
     users:[{name:'installer',user:{'client-certificate-data':data(cert),'client-key-data':data(key)}}],

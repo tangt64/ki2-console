@@ -1,5 +1,11 @@
 apiVersion: v2
 name: ki2-console
-version: 0.2.0-alpha.2
-appVersion: 0.2.0-alpha.2
+version: 0.2.0-alpha.3
+appVersion: 0.2.0-alpha.3
 description: Namespaced operator for the KI² operations console
+
+dependencies:
+  - name: ki2-alerts
+    version: 0.1.0
+    repository: "file://../../../server/catalog/ki2-alerts"
+    condition: addons.alerts

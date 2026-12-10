@@ -1,5 +1,10 @@
 # 변경 이력
 
+## 0.2.0-alpha.3 (개발 브랜치)
+
+- Go Operator와 Lease 리더 선출, Helm SDK와 경고 규칙 선택 설치를 추가했습니다.
+- 자원 변경 감지와 PostgreSQL 기반 승인·감사 공유를 지원합니다. [설정과 전환 절차](docs/releases/v0.2.0-alpha.3.md)를 참고하세요.
+
 ## 0.2.0-alpha.2 (개발 브랜치)
 
 - Go에서 Kubernetes 자원 CRUD, YAML 생성과 검증, API 탐색, CR 및 CRD 관리, 서버 측 적용, 변경 승인과 감사 이력을 처리합니다.

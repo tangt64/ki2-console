@@ -1,0 +1,94 @@
+{
+  "automountServiceAccountToken": false,
+  "securityContext": {
+    "runAsNonRoot": true,
+    "runAsUser": 1000,
+    "seccompProfile": {
+      "type": "RuntimeDefault"
+    }
+  },
+  "containers": [
+    {
+      "name": "console",
+      "image": "placeholder",
+      "ports": [
+        {
+          "containerPort": 8080
+        }
+      ],
+      "env": [
+        {
+          "name": "KI2_API",
+          "value": "https://kubernetes.default.svc"
+        },
+        {
+          "name": "KI2_CA",
+          "value": "/trust/ca.crt"
+        },
+        {
+          "name": "BIND",
+          "value": "0.0.0.0"
+        }
+      ],
+      "volumeMounts": [
+        {
+          "name": "tmp",
+          "mountPath": "/tmp"
+        },
+        {
+          "name": "ca",
+          "mountPath": "/trust",
+          "readOnly": true
+        }
+      ],
+      "securityContext": {
+        "allowPrivilegeEscalation": false,
+        "readOnlyRootFilesystem": true,
+        "capabilities": {
+          "drop": [
+            "ALL"
+          ]
+        }
+      },
+      "readinessProbe": {
+        "httpGet": {
+          "path": "/healthz",
+          "port": 8080
+        },
+        "periodSeconds": 10
+      },
+      "livenessProbe": {
+        "httpGet": {
+          "path": "/healthz",
+          "port": 8080
+        },
+        "periodSeconds": 10
+      },
+      "resources": {
+        "requests": {
+          "cpu": "25m",
+          "memory": "48Mi"
+        },
+        "limits": {
+          "cpu": "500m",
+          "memory": "256Mi"
+        }
+      }
+    }
+  ],
+  "volumes": [
+    {
+      "name": "tmp",
+      "emptyDir": {
+        "medium": "Memory",
+        "sizeLimit": "64Mi"
+      }
+    },
+    {
+      "name": "ca",
+      "configMap": {
+        "name": "kube-root-ca.crt"
+      }
+    }
+  ]
+}

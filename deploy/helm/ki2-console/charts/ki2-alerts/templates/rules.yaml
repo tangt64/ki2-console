@@ -1,0 +1,18 @@
+{{- if not (regexMatch "^[1-9][0-9]*(s|m|h)$" (toString .Values.duration)) }}{{ fail "duration must be positive" }}{{ end }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ .Release.Name }}
+  namespace: {{ .Release.Namespace }}
+  labels: {{ .Values.ruleLabels | toJson }}
+spec:
+  groups:
+    - name: ki2.{{ .Release.Namespace }}.{{ .Release.Name }}
+      rules:
+        - alert: Ki2PodNotReady
+          expr: 'kube_pod_status_ready{namespace="{{ .Release.Namespace }}",condition="true"} == 0 and on(namespace,pod) kube_pod_status_phase{namespace="{{ .Release.Namespace }}",phase=~"Pending|Running|Unknown"} == 1'
+          for: {{ .Values.duration | quote }}
+          labels:
+            severity: warning
+          annotations:
+            summary: "Pod 준비 상태를 확인하세요."

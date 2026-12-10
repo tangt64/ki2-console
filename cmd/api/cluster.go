@@ -20,6 +20,7 @@ import (
 )
 
 type input struct {
+	Chart, Values, Cursor                                    string
 	Action, Resource, Namespace, Name, YAML, Ticket, Version string
 	Replicas                                                 *int32
 	Revision                                                 any
@@ -248,7 +249,7 @@ func (c cluster) inventory(ctx context.Context, r resource, b input) (int, obj) 
 		}
 		rows = append(rows, row)
 	}
-	return 200, obj{"items": rows, "truncated": len(items) > 100 || str(data, "metadata.continue", "") != ""}
+	return 200, obj{"items": rows, "cursor": str(data, "metadata.resourceVersion", ""), "truncated": len(items) > 100 || str(data, "metadata.continue", "") != ""}
 }
 func noAliases(n *yaml3.Node, depth int) bool {
 	if depth > 100 || n.Kind == yaml3.AliasNode || n.Anchor != "" || n.Tag == "!!merge" {

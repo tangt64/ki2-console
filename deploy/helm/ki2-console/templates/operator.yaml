@@ -1,3 +1,7 @@
+{{- if and (gt (int .Values.replicas) 1) (not .Values.stateSecret) }}{{ fail "multiple API replicas require stateSecret" }}{{ end }}
+{{- if and .Values.stateSecret (not (regexMatch "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$" .Values.stateSecret)) }}{{ fail "invalid stateSecret" }}{{ end }}
+{{- if or (lt (int .Values.operatorReplicas) 1) (gt (int .Values.operatorReplicas) 5) }}{{ fail "operatorReplicas must be 1..5" }}{{ end }}
+{{- if not (kindIs "bool" .Values.addons.alerts) }}{{ fail "addons.alerts must be boolean" }}{{ end }}
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -10,18 +14,28 @@ metadata:
   name: ki2-operator
   namespace: {{ .Release.Namespace }}
 rules:
+  - apiGroups: ["coordination.k8s.io"]
+    resources: [leases]
+    verbs: [create]
+  - apiGroups: ["coordination.k8s.io"]
+    resources: [leases]
+    resourceNames: [ki2-operator]
+    verbs: [get, update]
+  - apiGroups: [""]
+    resources: [events]
+    verbs: [create, patch]
   - apiGroups: ["console.ki2.example"]
     resources: [ki2consoles]
-    verbs: [get, list]
+    verbs: [get, list, watch]
   - apiGroups: ["console.ki2.example"]
     resources: [ki2consoles/status]
     verbs: [patch]
   - apiGroups: ["apps"]
     resources: [deployments]
-    verbs: [get, create, patch]
+    verbs: [get, list, watch, create, patch]
   - apiGroups: [""]
     resources: [services]
-    verbs: [get, create, patch]
+    verbs: [get, list, watch, create, patch]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -43,8 +57,8 @@ metadata:
   name: ki2-operator
   namespace: {{ .Release.Namespace }}
 spec:
-  replicas: 1
-  strategy: {type: Recreate}
+  replicas: {{ .Values.operatorReplicas }}
+  strategy: {type: RollingUpdate, rollingUpdate: {maxUnavailable: 0, maxSurge: 1}}
   selector:
     matchLabels: {app: ki2-operator}
   template:
@@ -63,8 +77,12 @@ spec:
       containers:
         - name: operator
           image: {{ .Values.image | quote }}
-          command: ["node", "operator/main.mjs"]
+          command: ["/usr/local/bin/ki2-operator"]
           env:
+            - name: POD_NAMESPACE
+              valueFrom: {fieldRef: {fieldPath: metadata.namespace}}
+            - name: KI2_STATE_SECRET
+              value: {{ .Values.stateSecret | quote }}
             - name: CONSOLE_IMAGE
               value: {{ .Values.image | quote }}
             - name: KI2_PULL_SECRET

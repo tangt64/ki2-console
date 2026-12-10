@@ -18,7 +18,7 @@ import (
 
 func legacyAction(b input) bool {
 	switch b.Action {
-	case "catalog", "releases", "history", "install", "upgrade", "helmRollback", "uninstall", "monitor", "log", "exec", "poll", "close":
+	case "monitor", "log", "exec", "poll", "close":
 		return true
 	case "confirm":
 		return !strings.HasPrefix(b.Ticket, "go-")
@@ -60,9 +60,9 @@ func (e *engine) handle(w http.ResponseWriter, r *http.Request, base rest.Config
 	if err != nil {
 		return reject(502, "upstream")
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.WithValue(r.Context(), sdkKey{}, &base), 210*time.Second)
 	defer cancel()
-	code, data := e.operate(ctx, c, hash(auth[0]), b)
+	code, data := e.operate(ctx, c, hash(base.Host+"|"+auth[0]), b)
 	if b.Action == "audit" && code == 200 {
 		mergeHistory(ctx, legacy, auth[0], data)
 	}
@@ -81,11 +81,12 @@ func (e *engine) portal(p portalRequest) (int, obj) {
 	if p.UserID < 1 || p.Actor == "" || len(p.CA) == 0 || len(p.Cert) == 0 || len(p.Key) == 0 {
 		return upstream(400)
 	}
-	c, err := connect(&rest.Config{Host: p.Server, TLSClientConfig: rest.TLSClientConfig{CAData: p.CA, CertData: p.Cert, KeyData: p.Key}, Impersonate: rest.ImpersonationConfig{UserName: fmt.Sprintf("ki2:terminal-lab:%d", p.UserID)}})
+	cfg := &rest.Config{Host: p.Server, TLSClientConfig: rest.TLSClientConfig{CAData: p.CA, CertData: p.Cert, KeyData: p.Key}, Impersonate: rest.ImpersonationConfig{UserName: fmt.Sprintf("ki2:terminal-lab:%d", p.UserID)}}
+	c, err := connect(cfg)
 	if err != nil {
 		return upstream(502)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.WithValue(context.Background(), sdkKey{}, cfg), 210*time.Second)
 	defer cancel()
 	return e.operate(ctx, c, hash(fmt.Sprintf("%d:%s:%s", p.UserID, p.Server, p.Actor)), p.Body)
 }

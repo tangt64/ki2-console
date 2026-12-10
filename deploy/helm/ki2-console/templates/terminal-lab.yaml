@@ -1,3 +1,4 @@
+{{- if not (kindIs "bool" .Values.terminalWatch) }}{{ fail "terminalWatch must be boolean" }}{{ end -}}
 {{- if or (not (kindIs "bool" .Values.terminalLab.allNamespaces)) (not (kindIs "bool" .Values.terminalLab.reconcileBinding)) }}{{ fail "boolean required" }}{{ end -}}
 {{- if not (kindIs "bool" .Values.terminalLab.monitoring) }}{{ fail "boolean required" }}{{ end -}}
 {{- $u := toString .Values.terminalLab.userId -}}
@@ -26,16 +27,16 @@ rules:
   {{- end }}
   - apiGroups: [""]
     resources: [pods, services, persistentvolumeclaims, serviceaccounts, resourcequotas{{ if $all }}, namespaces, configmaps{{ end }}]
-    verbs: [list]
+    verbs: [list{{ if .Values.terminalWatch }}, watch{{ end }}]
   - apiGroups: [apps]
     resources: [deployments, statefulsets, daemonsets, replicasets]
-    verbs: [list]
+    verbs: [list{{ if .Values.terminalWatch }}, watch{{ end }}]
   - apiGroups: [batch]
     resources: [jobs, cronjobs]
-    verbs: [list]
+    verbs: [list{{ if .Values.terminalWatch }}, watch{{ end }}]
   - apiGroups: [networking.k8s.io]
     resources: [ingresses, networkpolicies]
-    verbs: [list]
+    verbs: [list{{ if .Values.terminalWatch }}, watch{{ end }}]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: {{ ternary "ClusterRoleBinding" "RoleBinding" $all }}

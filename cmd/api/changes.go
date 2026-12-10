@@ -24,6 +24,7 @@ type change struct {
 	payload               []byte
 }
 type engine struct {
+	state   *sharedState
 	mu      sync.Mutex
 	plans   map[string]change
 	history map[string][]obj
@@ -31,7 +32,7 @@ type engine struct {
 }
 
 func newEngine(w io.Writer) *engine {
-	return &engine{plans: map[string]change{}, history: map[string][]obj{}, writer: w}
+	return &engine{state: shared, plans: map[string]change{}, history: map[string][]obj{}, writer: w}
 }
 func hash(s string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(s))) }
 func (e *engine) record(actor string, b input, stage string, code int) error {
@@ -49,6 +50,9 @@ func (e *engine) record(actor string, b input, stage string, code int) error {
 	defer e.mu.Unlock()
 	if err := json.NewEncoder(e.writer).Encode(event); err != nil {
 		return err
+	}
+	if e.state != nil {
+		return e.state.record(actor, event)
 	}
 	if _, ok := e.history[actor]; !ok && len(e.history) >= 512 {
 		for k := range e.history {
@@ -84,6 +88,12 @@ func (e *engine) save(plan change) string {
 	id := "go-" + hex.EncodeToString(raw)
 	plan.expires = time.Now().Add(120 * time.Second)
 	plan.request.YAML = ""
+	if e.state != nil {
+		if err := e.state.save(plan, id); err != nil {
+			return ""
+		}
+		return id
+	}
 	e.plans[id] = plan
 	time.AfterFunc(120*time.Second, func() { e.mu.Lock(); defer e.mu.Unlock(); delete(e.plans, id) })
 	return id
@@ -91,6 +101,9 @@ func (e *engine) save(plan change) string {
 func (e *engine) take(actor, id string) (change, bool) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if e.state != nil {
+		return e.state.take(actor, id)
+	}
 	p, ok := e.plans[id]
 	if !ok || p.actor != actor {
 		return change{}, false
@@ -123,6 +136,13 @@ func (e *engine) operate(ctx context.Context, c cluster, actor string, b input) 
 		return upstream(401)
 	}
 	if b.Action == "audit" {
+		if e.state != nil {
+			rows, err := e.state.history(actor)
+			if err != nil {
+				return failure(503, "공유 감사 저장소 연결 실패")
+			}
+			return 200, obj{"items": rows}
+		}
 		e.mu.Lock()
 		defer e.mu.Unlock()
 		return 200, obj{"items": append([]obj{}, e.history[actor]...)}
@@ -133,6 +153,9 @@ func (e *engine) operate(ctx context.Context, c cluster, actor string, b input) 
 	stage := ""
 	var issued string
 	defer func() {
+		if b.Action == "watch" && code == 200 {
+			return
+		}
 		if e.record(actor, b, stage, code) != nil {
 			if issued != "" {
 				e.take(actor, issued)
@@ -151,6 +174,9 @@ func (e *engine) operate(ctx context.Context, c cluster, actor string, b input) 
 		}
 		b = p.request
 		stage = "apply"
+		if p.method == "HELM" {
+			return e.helm(ctx, actor, b, &p)
+		}
 		r, s := c.resolve(ctx, b.Resource)
 		if s != 200 {
 			return upstream(s)
@@ -179,6 +205,22 @@ func (e *engine) operate(ctx context.Context, c cluster, actor string, b input) 
 			return upstream(s)
 		}
 		return 200, obj{"ok": true}
+	}
+	if helmAction(b.Action) {
+		if b.Action != "catalog" && b.Action != "releases" && b.Action != "history" {
+			stage = "preview"
+		}
+		return e.helm(ctx, actor, b, nil)
+	}
+	if b.Action == "watch" {
+		r, s := c.resolve(ctx, b.Resource)
+		if s != 200 {
+			return upstream(s)
+		}
+		if b.Namespace != "" && (!r.Namespaced || !namespaces.MatchString(b.Namespace)) {
+			return upstream(400)
+		}
+		return c.watch(ctx, r, b)
 	}
 	if b.Action == "discover" {
 		return c.browse(ctx, b)

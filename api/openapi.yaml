@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: KI² operations gateway
-  version: 0.2.0-alpha.2
+  version: 0.2.0-alpha.3
 paths:
   /api/operations:
     post:
@@ -22,10 +22,11 @@ paths:
               type: object
               required: [action]
               properties:
-                action: {type: string, enum: [discover, list, template, apply, read, create, update, delete, restart, scale, revisions, rollback, confirm, log, exec, poll, close, catalog, releases, history, install, upgrade, helmRollback, uninstall, monitor, audit]}
+                action: {type: string, enum: [watch, discover, list, template, apply, read, create, update, delete, restart, scale, revisions, rollback, confirm, log, exec, poll, close, catalog, releases, history, install, upgrade, helmRollback, uninstall, monitor, audit]}
                 namespace: {type: string}
                 resource: {type: string}
                 version: {type: string}
+                cursor: {type: string}
                 name: {type: string}
                 yaml: {type: string}
                 ticket: {type: string}

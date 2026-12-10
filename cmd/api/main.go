@@ -200,8 +200,19 @@ func serve() error {
 	return srv.Shutdown(drain)
 }
 func main() {
+	if len(os.Args) == 1 || os.Args[1] == "portal-ops" {
+		if initState() != nil {
+			log.Fatal("shared state initialization failed")
+		}
+	}
 	var e error
-	if len(os.Args) == 2 && os.Args[1] == "portal-ops" {
+	if len(os.Args) == 2 && os.Args[1] == "bootstrap" {
+		if bootstrap() != nil {
+			log.Fatal("Helm bootstrap failed")
+		}
+		return
+	}
+	if len(os.Args) == 2 && (os.Args[1] == "portal-ops" || os.Args[1] == "portal-watch") {
 		e = portalOps()
 	} else if len(os.Args) == 2 && os.Args[1] == "portal-list" {
 		e = portalList()
