@@ -142,6 +142,12 @@ func (r *reconciler) sync(ctx context.Context, parent *unstructured.Unstructured
 		case *core.Service:
 			v.Spec.Selector = labels
 			v.Spec.Type = core.ServiceTypeClusterIP
+			v.Spec.SessionAffinity = core.ServiceAffinityNone
+			v.Spec.SessionAffinityConfig = nil
+			if count > 1 {
+				v.Spec.SessionAffinity = core.ServiceAffinityClientIP
+				v.Spec.SessionAffinityConfig = &core.SessionAffinityConfig{ClientIP: &core.ClientIPConfig{TimeoutSeconds: ptr(int32(900))}}
+			}
 			port := core.ServicePort{Port: 80, Protocol: core.ProtocolTCP}
 			port.TargetPort.IntVal = 8080
 			v.Spec.Ports = []core.ServicePort{port}
@@ -176,7 +182,7 @@ func matches(old, want *app.Deployment) bool {
 	return reflect.DeepEqual(old.Labels, want.Labels) && reflect.DeepEqual(old.Spec.Template.Spec.ImagePullSecrets, want.Spec.Template.Spec.ImagePullSecrets) && equality.Semantic.DeepDerivative(want.Spec, old.Spec) && len(old.Spec.Template.Spec.Volumes) == len(want.Spec.Template.Spec.Volumes)
 }
 func sameService(old, want *core.Service) bool {
-	return reflect.DeepEqual(old.Labels, want.Labels) && reflect.DeepEqual(old.Spec.Selector, want.Spec.Selector) && reflect.DeepEqual(old.Spec.Ports, want.Spec.Ports) && old.Spec.Type == want.Spec.Type
+	return reflect.DeepEqual(old.Labels, want.Labels) && reflect.DeepEqual(old.Spec.Selector, want.Spec.Selector) && reflect.DeepEqual(old.Spec.Ports, want.Spec.Ports) && old.Spec.Type == want.Spec.Type && old.Spec.SessionAffinity == want.Spec.SessionAffinity && reflect.DeepEqual(old.Spec.SessionAffinityConfig, want.Spec.SessionAffinityConfig)
 }
 func ptr[T any](t T) *T { return &t }
 func available(d *app.Deployment, n int32) int32 {

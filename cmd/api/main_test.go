@@ -19,7 +19,7 @@ func TestGuard(t *testing.T) {
 			t.Error(v)
 		}
 	}
-	h := gateway(rest.Config{}, http.NotFoundHandler(), io.Discard)
+	h := gateway(rest.Config{}, nil, io.Discard)
 	for _, x := range []struct {
 		path, auth string
 		code       int
@@ -72,7 +72,7 @@ func TestIdentity(t *testing.T) {
 	}))
 	defer api.Close()
 	var audit bytes.Buffer
-	h := gateway(rest.Config{Host: api.URL, TLSClientConfig: rest.TLSClientConfig{CAData: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: api.Certificate().Raw})}}, http.NotFoundHandler(), &audit)
+	h := gateway(rest.Config{Host: api.URL, TLSClientConfig: rest.TLSClientConfig{CAData: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: api.Certificate().Raw})}}, nil, &audit)
 	for token, want := range map[string]int{"denied": 403, "redirect": 403, "uncertain": 403, "invalid": 401, "permitted": 200} {
 		r := httptest.NewRequest("GET", "/api/v1/pods?namespace=", nil)
 		r.Header.Set("Authorization", "Bearer "+token)

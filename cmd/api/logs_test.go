@@ -86,9 +86,6 @@ func TestLogAccess(t *testing.T) {
 	if len(e.streams.active) != 0 {
 		t.Fatal("reservation leak")
 	}
-	if !legacyAction(input{Action: "poll", ID: "exec-id"}) || legacyAction(input{Action: "close", ID: "go-log-1"}) {
-		t.Fatal("stream dispatch")
-	}
 }
 func TestLogShutdown(t *testing.T) {
 	e := newEngine(io.Discard)

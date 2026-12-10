@@ -31,6 +31,9 @@ func TestOwnedReconcile(t *testing.T) {
 	if *d.Spec.Replicas != 2 || *d.Spec.Template.Spec.AutomountServiceAccountToken || d.Spec.Template.Spec.ImagePullSecrets[0].Name != "pull" {
 		t.Fatal("invalid pod")
 	}
+	if s.Spec.SessionAffinity != core.ServiceAffinityClientIP || *s.Spec.SessionAffinityConfig.ClientIP.TimeoutSeconds != 900 {
+		t.Fatal("missing stream affinity")
+	}
 	rv := d.ResourceVersion
 	if _, err := r.sync(t.Context(), x, 2); err != nil {
 		t.Fatal(err)
@@ -47,6 +50,13 @@ func TestOwnedReconcile(t *testing.T) {
 	stale.Spec.Replicas = ptr(int32(3))
 	if err := f.Patch(t.Context(), stale, client.MergeFromWithOptions(old, client.MergeFromWithOptimisticLock{})); err == nil {
 		t.Fatal("stale write")
+	}
+	if _, err := r.sync(t.Context(), x, 1); err != nil {
+		t.Fatal(err)
+	}
+	var single core.Service
+	if f.Get(t.Context(), key, &single) != nil || single.Spec.SessionAffinity != core.ServiceAffinityNone || single.Spec.SessionAffinityConfig != nil {
+		t.Fatal("stale affinity")
 	}
 	x.SetUID("other")
 	if _, err := r.sync(t.Context(), x, 2); err == nil {

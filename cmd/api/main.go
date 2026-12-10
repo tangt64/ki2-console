@@ -11,10 +11,8 @@ import (
 	"log"
 	"net"
 	"net/http"
-	"net/http/httputil"
 	"net/url"
 	"os"
-	"os/exec"
 	"os/signal"
 	"regexp"
 	"strings"
@@ -29,28 +27,25 @@ func reply(w http.ResponseWriter, code int, data obj) {
 	w.WriteHeader(code)
 	json.NewEncoder(w).Encode(data)
 }
-func gateway(base rest.Config, legacy http.Handler, audit io.Writer) http.Handler {
-	return newEngine(audit).gateway(base, legacy, audit)
+func gateway(base rest.Config, files assets, audit io.Writer) http.Handler {
+	return newEngine(audit).gateway(base, files, audit)
 }
-func (engine *engine) gateway(base rest.Config, legacy http.Handler, audit io.Writer) http.Handler {
+func (engine *engine) gateway(base rest.Config, files assets, audit io.Writer) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		p := r.URL.Path
-		if r.Method == "POST" && p == "/api/operations" && engine.handle(w, r, base, legacy) {
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'")
+		if r.Method == "POST" && p == "/api/operations" {
+			engine.handle(w, r, base)
 			return
 		}
-		if (r.Method == "POST" && p == "/api/operations") || (r.Method == "GET" && (p == "/" || p == "/web/live.js" || p == "/web/xterm.css" || p == "/web/xterm.js" || p == "/healthz")) {
-			if r.Header.Get("Upgrade") != "" {
-				reply(w, 400, obj{"error": "upgrade"})
-				return
-			}
-			r.URL.RawPath = ""
-			r.URL.RawQuery = ""
-			r.URL.Scheme = ""
-			r.URL.Host = ""
-			legacy.ServeHTTP(w, r)
+		if r.Header.Get("Upgrade") != "" {
+			reply(w, 400, obj{"error": "upgrade"})
+			return
+		}
+		if files.serve(w, r) {
 			return
 		}
 		if r.Method != "GET" {
@@ -141,60 +136,18 @@ func serve() error {
 		defer f.Close()
 		audit = f
 	}
-	dir, e := os.MkdirTemp("", "ki2-legacy-")
-	if e != nil {
-		return e
+	files, err := loadAssets()
+	if err != nil {
+		return err
 	}
-	defer os.RemoveAll(dir)
-	socket := dir + "/http.sock"
-	child := exec.Command("node", "server/main.mjs")
-	child.Env = append(os.Environ(), "KI2_INTERNAL_SOCKET="+socket)
-	child.Stdout = os.Stdout
-	child.Stderr = os.Stderr
-	if e = child.Start(); e != nil {
-		return e
-	}
-	done := make(chan struct{})
-	go func() { child.Wait(); close(done) }()
-	defer func() { child.Process.Kill(); <-done }()
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
-	transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, "unix", socket)
-	}}
-	defer transport.CloseIdleConnections()
-	proxy := &httputil.ReverseProxy{Transport: transport, Rewrite: func(p *httputil.ProxyRequest) {
-		p.SetURL(&url.URL{Scheme: "http", Host: "localhost"})
-		for _, key := range []string{"Sec-Fetch-Site", "X-KI2-Action", "Content-Type", "Authorization"} {
-			p.Out.Header.Del(key)
-			for _, v := range p.In.Header.Values(key) {
-				p.Out.Header.Add(key, v)
-			}
-		}
-	}}
 	engine := newEngine(audit)
 	defer engine.streams.stop()
-	srv := http.Server{Addr: net.JoinHostPort(env("BIND", "127.0.0.1"), env("PORT", "8080")), Handler: engine.gateway(cfg, proxy, audit), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second}
-	for i := 0; ; i++ {
-		if _, err := os.Stat(socket); err == nil {
-			break
-		}
-		if i >= 200 {
-			return errors.New("legacy startup timeout")
-		}
-		select {
-		case <-done:
-			return errors.New("legacy startup failed")
-		case <-ctx.Done():
-			return nil
-		case <-time.After(50 * time.Millisecond):
-		}
-	}
+	srv := http.Server{Addr: net.JoinHostPort(env("BIND", "127.0.0.1"), env("PORT", "8080")), Handler: engine.gateway(cfg, files, audit), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second}
 	errCh := make(chan error, 1)
 	go func() { errCh <- srv.ListenAndServe() }()
 	select {
-	case <-done:
-		return errors.New("legacy exited")
 	case err := <-errCh:
 		return err
 	case <-ctx.Done():

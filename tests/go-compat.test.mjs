@@ -5,6 +5,7 @@ import {mkdtempSync,readFileSync,rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import https from 'node:https'
+import http from 'node:http'
 import {WebSocketServer} from 'ws'
 import {once} from 'node:events'
 import {setTimeout as pause} from 'node:timers/promises'
@@ -94,11 +95,25 @@ test('Go 독립 서버와 터미널랩 경로가 기존 18종 자원 계약을 �
  cluster.listen(0,'127.0.0.1');await once(cluster,'listening')
  t.after(()=>{cluster.closeAllConnections();cluster.close()})
  const server=new URL('https://127.0.0.1:'+cluster.address().port)
- const port=String(18000+process.pid%20000),base='http://127.0.0.1:'+port
- const child=spawn(binary,[],{env:{...process.env,KI2_CA:crt,KI2_API:server.origin,BIND:'127.0.0.1',PORT:port,KI2_AUDIT_FILE:join(dir,'audit')},stdio:['ignore','ignore','inherit']})
- t.after(async()=>{if(child.exitCode===null&&child.signalCode===null){const exit=once(child,'exit');child.kill();await exit}})
- for(let i=0;i<100;i++){if((await fetch(base+'/healthz').catch(()=>null))?.ok)break;await pause(60)}
- assert.equal(await (await fetch(base+'/')).text(),readFileSync('web/live.html','utf8'))
+ const ha=process.env.KI2_HA_TEST==='1'
+ const port=ha?'18101':String(18000+process.pid%20000),base='http://127.0.0.1:'+port
+ const startAPI=async port=>{
+  const base='http://127.0.0.1:'+port
+  const child=spawn(binary,[],{env:{...process.env,PATH:'/no-node-runtime',KI2_CA:crt,KI2_API:server.origin,BIND:'127.0.0.1',PORT:port,KI2_AUDIT_FILE:join(dir,'audit')},stdio:['ignore','ignore','inherit']})
+  t.after(async()=>{if(child.exitCode===null&&child.signalCode===null){const exit=once(child,'exit');child.kill();await exit}})
+  for(let i=0;i<100;i++){if((await fetch(base+'/healthz').catch(()=>null))?.ok)break;await pause(60)}
+  assert.equal(await (await fetch(base+'/')).text(),readFileSync('web/live.html','utf8'))
+  for(const [route,file] of [['/web/live.js','web/live.js'],['/web/xterm.js','node_modules/@xterm/xterm/lib/xterm.js'],['/web/xterm.css','node_modules/@xterm/xterm/css/xterm.css']]){
+   const res=await fetch(base+route)
+   assert.equal(res.status,200)
+   assert.match(res.headers.get('content-security-policy'),/frame-ancestors 'none'/)
+   assert.equal(res.headers.get('x-content-type-options'),'nosniff')
+   assert.equal(await res.text(),readFileSync(file,'utf8'))
+  }
+  for(const path of ['/server/main.mjs','/web/live.html','/web/xterm.js.map','/node_modules/@xterm/xterm/package.json'])assert.equal((await fetch(base+path)).status,404)
+ }
+ await startAPI(port)
+ if(ha)await startAPI('18102')
  const headers={Authorization:'Bearer sample','Content-Type':'application/json','X-KI2-Action':'1'}
  for(const [kind,[,,global]] of Object.entries(resources)){
   for(const ns of global?['']:['','alpha']){
@@ -117,10 +132,11 @@ test('Go 독립 서버와 터미널랩 경로가 기존 18종 자원 계약을 �
  // Exercise the shared SSO adapter, including checks before the credential hand-off.
  const record={id:7,userId:42,projectName:'team',clusterUuid:'capo-test',status:'create_complete'}
  let uid='current',allow=true,route,ops,contexts=0
- const adapter=portal({root:dir,goBinary:binary,image:'example.test/ki2@sha256:'+'1'.repeat(64),
+ const makeAdapter=()=>portal({root:dir,goBinary:binary,image:'example.test/ki2@sha256:'+'1'.repeat(64),
   find:async()=>record,inspect:async()=>({uid,status:'create_complete'}),lock:(_,fn)=>fn(),
   authorize:async()=>allow,audit:async()=>{},deploy:async()=>{},
   context:async()=>{contexts++;return {server,ca:cert,cert,key,available:async()=>true}}})
+ const adapter=makeAdapter()
  adapter.enqueue(record,uid)
  await adapter.tick()
  t.after(()=>adapter.close())
@@ -150,6 +166,8 @@ test('Go 독립 서버와 터미널랩 경로가 기존 18종 자원 계약을 �
   const response=await fetch(base+'/api/operations',{method:'POST',headers:{...headers,Authorization:'Bearer '+token},body:JSON.stringify(body)})
   return [response.status,await response.json()]
  }
+ assert.equal((await send({action:'confirm',ticket:'old-node-ticket'}))[0],409)
+ assert.equal((await send({action:'poll',id:'old-node-id'}))[0],404)
  const monitor={action:'monitor',namespace:'alpha'}
  assert.equal((await shared(monitor,''))[0],401)
  const snapshot=await shared(monitor)
@@ -204,6 +222,53 @@ test('Go 독립 서버와 터미널랩 경로가 기존 18종 자원 계약을 �
   for(let i=0;i<60&&terminals.clients.size;i++)await pause(15)
   assert.equal(terminals.clients.size,0)
   assert(!JSON.stringify(await call({action:'audit'})).includes('private-입력'))
+ }
+ if(ha){
+  const peer=makeAdapter()
+  t.after(()=>peer.close())
+  let second
+  peer.register({get(){},post(path,...args){if(path.endsWith('/operations'))second=args.at(-1)}})
+  for(const [i,handler] of [ops,second].entries()){
+   // Authenticated host shim: both adapters see exactly the same test session.
+   const host=http.createServer(async(req,res)=>{
+    let raw='';for await(const chunk of req)raw+=chunk
+    await handler({sessionID:'ha-session',params:{id:'7'},user:{id:42},headers:req.headers,body:JSON.parse(raw)},{
+     set:(k,v)=>res.setHeader(k,v),sendStatus:n=>{res.writeHead(n);res.end('{}')},
+     status:n=>({json:data=>{res.writeHead(n);res.end(JSON.stringify(data))}})
+    })
+   })
+   host.listen(18201+i,'127.0.0.1');await once(host,'listening')
+   t.after(()=>{host.closeAllConnections();host.close()})
+  }
+  for(const port of [18100,18200]){
+   const call=async(body,cookie='')=>{
+    const res=await fetch('http://127.0.0.1:'+port+'/api/operations',{method:'POST',headers:{...headers,cookie},body:JSON.stringify(body)})
+    return [res.status,await res.json(),res.headers.get('set-cookie')?.split(';')[0]]
+   }
+   for(const action of ['log','exec']){
+    const routes=new Set()
+    for(let trial=0;trial<2;trial++){
+     const [code,{id},cookie]=await call({action,namespace:'alpha',resource:'pods',name:'one',container:'main'})
+     assert.equal(code,200);assert.match(cookie,/^KI2_ROUTE=[ab]$/);routes.add(cookie)
+     const wrong=cookie.endsWith('a')?'KI2_ROUTE=b':'KI2_ROUTE=a'
+     assert.equal((await call({action:'poll',id},wrong))[0],404)
+     assert.equal((await call({action:'close',id},wrong))[0],404)
+     let output='',done=false
+     for(let i=0;i<50&&!done;i++){
+      const [n,result]=await call({action:'poll',id,input:action==='exec'&&!i?'private-입력':''},cookie)
+      assert.equal(n,200);done=result.done
+      output+=Buffer.from(result.output,'base64').toString()
+      if((action==='log'&&output)||(action==='exec'&&output==='AB'&&port===18100))break
+      await pause(20)
+     }
+     assert.equal(output,action==='log'?'로그-비공개':'AB')
+     if(!done)assert.equal((await call({action:'close',id},cookie))[0],200)
+     assert.equal((await call({action:'poll',id},cookie))[0],404)
+    }
+    assert.equal(routes.size,2)
+    console.log('PASS HAProxy',port,action,'both backends and wrong-route isolation')
+   }
+  }
  }
  const [a,preview]=await shared(change)
  assert.equal(a,200);assert.match(preview.ticket,/^go-/);assert.equal(commits,0)

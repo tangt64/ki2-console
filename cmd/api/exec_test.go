@@ -15,9 +15,6 @@ func TestExecControls(t *testing.T) {
 	s, ctx := pool.reserve("owner", "exec")
 	s.stdin = make(chan string, 1)
 	b := input{Action: "poll", ID: s.id, Input: "test"}
-	if legacyAction(b) || legacyAction(input{Action: "exec"}) {
-		t.Fatal("exec sent to legacy backend")
-	}
 	if code, _ := pool.control("other", b); code != 404 || len(s.stdin) != 0 {
 		t.Fatal("foreign input")
 	}
