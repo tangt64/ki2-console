@@ -1,0 +1,37 @@
+name: 검증된 KI² 이미지 게시
+on:
+  push:
+    branches: [ai-refactor/ghcr-alpha5-publish]
+permissions:
+  contents: read
+  packages: write
+jobs:
+  publish:
+    if: github.repository == 'tangt64/ki2-console'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: 검증된 OCI 매니페스트를 GitHub Packages에 복사
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          command -v skopeo >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y skopeo; }
+          gh api -H 'Accept: application/octet-stream' /repos/tangt64/ki2-console/releases/assets/858329578 > ki2.oci
+          echo 'fdadb70f907600718adee2532ed553b328cd563246fbd7f7b647af6994dd646e  ki2.oci' | sha256sum -c -
+          expected=sha256:a3d24987ae58eeaaeac1d8a1d4be8df249d3873165c1a81034cdc50fe5d5b2cb
+          target=docker://ghcr.io/tangt64/ki2-console:0.2.0-alpha.5
+          skopeo inspect --raw oci-archive:ki2.oci > source.json
+          test "$(skopeo manifest-digest source.json)" = "$expected"
+          printf '%s' "$GH_TOKEN" | skopeo login --authfile "$RUNNER_TEMP/ghcr-auth.json" -u "$GITHUB_ACTOR" --password-stdin ghcr.io
+          if skopeo inspect --authfile "$RUNNER_TEMP/ghcr-auth.json" --raw "$target" > existing.json 2>registry-error; then
+            test "$(skopeo manifest-digest existing.json)" = "$expected"
+          else
+            grep -Eiq 'manifest unknown|name unknown|not found' registry-error || { cat registry-error >&2; exit 1; }
+            skopeo copy --authfile "$RUNNER_TEMP/ghcr-auth.json" --preserve-digests oci-archive:ki2.oci "$target"
+          fi
+          skopeo inspect --authfile "$RUNNER_TEMP/ghcr-auth.json" --raw "$target" > published.json
+          test "$(skopeo manifest-digest published.json)" = "$expected"
+          echo "검증 완료 · ghcr.io/tangt64/ki2-console:0.2.0-alpha.5 · $expected" >> "$GITHUB_STEP_SUMMARY"
