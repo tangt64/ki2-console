@@ -12,7 +12,7 @@ const run=promisify(execFile)
 const root=process.env.KI2_CATALOG_DIR || fileURLToPath(new URL('./catalog/',import.meta.url))
 function fail(code,message){throw Object.assign(Error(message),{code})}
 export function catalog() {
-  return readdirSync(root,{withFileTypes:true}).filter(d=>d.isDirectory() && nsOK(d.name)).map(d=>{
+  return readdirSync(root,{withFileTypes:true}).filter(d=>d.isDirectory() && nsOK(d.name) && d.name!=='vm-schedule').map(d=>{
     const dir=join(root,d.name)
     const info=parse(readFileSync(join(dir,'Chart.yaml'),'utf8'))
     return {id:d.name,name:info.name,version:info.version,description:info.description,values:readFileSync(join(dir,'values.yaml'),'utf8')}

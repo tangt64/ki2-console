@@ -39,7 +39,7 @@ func TestGuard(t *testing.T) {
 		if k == "pods" {
 			ns = "../team"
 		}
-		if code, _ := list(t.Context(), nil, k, ns); code != 400 {
+		if code, _ := list(t.Context(), nil, k, ns, ""); code != 400 {
 			t.Error(k)
 		}
 	}
@@ -55,6 +55,10 @@ func TestIdentity(t *testing.T) {
 		if r.Method == "POST" {
 			if token == "Bearer invalid" {
 				http.Error(w, "no", 401)
+				return
+			}
+			if token == "Bearer unavailable" {
+				http.Error(w, "unavailable", 503)
 				return
 			}
 			if token == "Bearer redirect" {
@@ -73,7 +77,7 @@ func TestIdentity(t *testing.T) {
 	defer api.Close()
 	var audit bytes.Buffer
 	h := gateway(rest.Config{Host: api.URL, TLSClientConfig: rest.TLSClientConfig{CAData: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: api.Certificate().Raw})}}, nil, &audit)
-	for token, want := range map[string]int{"denied": 403, "redirect": 403, "uncertain": 403, "invalid": 401, "permitted": 200} {
+	for token, want := range map[string]int{"denied": 403, "redirect": 403, "unavailable": 503, "uncertain": 403, "invalid": 401, "permitted": 200} {
 		r := httptest.NewRequest("GET", "/api/v1/pods?namespace=", nil)
 		r.Header.Set("Authorization", "Bearer "+token)
 		r.Header.Set("Impersonate-User", "admin")

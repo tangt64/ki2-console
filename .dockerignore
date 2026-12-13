@@ -6,6 +6,14 @@
 !operator/**
 !web/
 !web/live.*
+!web/yaml-editor.js
+!web/yaml-editor.css
+!web/vnc.js
+!deploy/
+!deploy/helm/
+!deploy/helm/ki2-console/
+!deploy/helm/ki2-console/templates/
+!deploy/helm/ki2-console/templates/snapshot-schedules.yaml
 !package.json
 !package-lock.json
 

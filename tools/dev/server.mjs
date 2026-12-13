@@ -17,6 +17,8 @@ const assets = new Map([
   ['web/theme.css',['../../web/theme.css','text/css']],
   ...['console','shell','examples','demo-frame'].map(name=>['web/'+name+'.js',[(name==='console'||name==='shell'?'../../web/':'./')+name+'.js','text/javascript']]),
   ['', ['../../web/live.html','text/html; charset=utf-8']],
+  ['web/yaml-editor.css', ['../../web/yaml-editor.css','text/css']],
+  ['web/yaml-editor.js', ['../../web/yaml-editor.js','text/javascript']],
   ['web/live.js', ['../../web/live.js','text/javascript; charset=utf-8']],
   ['web/xterm.js', ['../../node_modules/@xterm/xterm/lib/xterm.js','text/javascript']],
   ['web/xterm.css', ['../../node_modules/@xterm/xterm/css/xterm.css','text/css']],
@@ -63,12 +65,13 @@ const server = http.createServer(async (req,res) => {
     const versions=[...new Set(builtins.map(r=>r.version))]
     const vm='kubevirt.io/v1'
     const snapshot='snapshot.kubevirt.io/v1beta1'
+    const backup='backup.kubevirt.io/v1beta1'
     const tekton='tekton.dev/v1'
     const example='example.org/v1',defs='apiextensions.k8s.io/v1'
-    const resources=[[example,'Widget'],[defs,'CustomResourceDefinition'],[tekton,'Pipeline'],[tekton,'PipelineRun'],[vm,'VirtualMachine'],[vm,'VirtualMachineInstanceMigration'],[snapshot,'VirtualMachineSnapshot'],[snapshot,'VirtualMachineRestore']]
+    const resources=[[example,'Widget'],[defs,'CustomResourceDefinition'],[tekton,'Pipeline'],[tekton,'PipelineRun'],[vm,'VirtualMachine'],[vm,'VirtualMachineInstanceMigration'],[snapshot,'VirtualMachineSnapshot'],[snapshot,'VirtualMachineRestore'],[backup,'VirtualMachineBackup']]
       .map(([version,kind])=>({version,kind,namespaced:version!==defs,id:version+'/'+kind.toLowerCase()+'s'}))
     const resource=resources.find(x=>x.id===request.resource)
-    if(cluster.id===1&&[vm,snapshot,tekton,example,defs].includes(request.version)&&request.action==='discover')return json(200,{items:resources.filter(x=>x.version===request.version)})
+    if(cluster.id===1&&[vm,snapshot,backup,tekton,example,defs].includes(request.version)&&request.action==='discover')return json(200,{items:resources.filter(x=>x.version===request.version)})
     if(cluster.id===1&&resource){
       const scope=request.namespace
       if(request.action==='template'){
@@ -76,7 +79,7 @@ const server = http.createServer(async (req,res) => {
         if(resource.namespaced)metadata.namespace=scope
         const manifest={apiVersion:resource.version,kind:resource.kind,metadata,spec:{}}
         const result={manifest,kind:resource.kind}
-        if(resource.kind==='Widget')result.specSchema={type:'object',properties:{message:{type:'string'},replicas:{type:'integer',default:1},enabled:{type:'boolean',default:true}},required:['message']}
+        if(resource.kind==='Widget')result.specSchema={type:'object',properties:{message:{type:'string'},replicas:{type:'integer',default:1,minimum:1,maximum:10},enabled:{type:'boolean',default:true},mode:{type:'string',enum:['normal','safe']}},required:['message']}
         if(resource.version===defs)manifest.spec={group:'example.org',scope:'Namespaced',names:{kind:'Widget',plural:'widgets'},versions:[{name:'v1',served:true,storage:true,schema:{openAPIV3Schema:{type:'object'}}}]}
         return json(200,{...result,yaml:stringifyYaml(manifest)})
       }
@@ -86,7 +89,22 @@ const server = http.createServer(async (req,res) => {
       const key=resource.id+'/'+scope+'/'+request.name
       if(request.action==='list')return json(200,{items:[...devVMs.values()].filter(x=>x.kind===resource.kind&&(!scope||x.metadata.namespace===scope)).map(x=>({name:x.metadata.name,namespace:x.metadata.namespace,phase:'DEV 예시'}))})
       const existing=devVMs.get(key)
-      if(request.action==='read')return existing?json(200,{yaml:JSON.stringify(existing,null,2),vmObject:existing.kind==='VirtualMachine'?existing:undefined,pipelineObject:existing.kind==='Pipeline'?existing:undefined}):json(404,{})
+      if(request.action==='read'){
+        if(!existing)return json(404,{})
+        const reply={yaml:JSON.stringify(existing,null,2)}
+        if(existing.kind==='VirtualMachine'){
+          reply.vmObject=existing
+          reply.backupTracking='Enabled'
+        }
+        if(existing.kind==='Pipeline')reply.pipelineObject=existing
+        if(existing.kind==='VirtualMachineInstanceMigration'&&request.id==='migration-details')reply.migration={vmi:existing.spec.vmiName,phase:'DEV 예시',conditions:[]}
+        if(existing.kind==='VirtualMachineBackup'){
+          reply.backup={source:existing.spec.source.name,mode:existing.spec.mode,pvc:existing.spec.pvcName,
+            checkpoint:'dev-'+existing.metadata.name,phase:'DEV 예시',
+            volumes:[{name:'root',type:'Full'}],conditions:[{type:'Complete',status:'True',reason:'예시 완료'}]}
+        }
+        return json(200,reply)
+      }
       if(['create','update','delete'].includes(request.action)){
         if(request.action==='create'&&existing)return json(409,{error:'같은 이름의 자원이 이미 있습니다.'})
         if(request.action!=='create'&&!existing)return json(404,{})
@@ -113,7 +131,7 @@ const server = http.createServer(async (req,res) => {
       return json(200,{})
     }
     if(request.action==='discover'){
-      if(!request.version)return json(200,{versions:cluster.id===1?[...versions,vm,snapshot,tekton,example,defs]:versions})
+      if(!request.version)return json(200,{versions:cluster.id===1?[...versions,vm,snapshot,backup,tekton,example,defs]:versions})
       return json(200,{items:builtins.filter(r=>r.version===request.version)})
     }
     return json(403,{error:'로컬 DEV에서 지원하지 않는 작업입니다.'})

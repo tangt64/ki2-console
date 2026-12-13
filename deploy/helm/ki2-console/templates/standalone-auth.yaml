@@ -1,0 +1,122 @@
+{{- if or .Values.auth.existingSecret .Values.auth.bootstrap.enabled }}
+{{- if or .Values.terminalLab.userId .Values.terminalLab.reconcileBinding }}
+{{- fail "auth.existingSecret is for standalone installation" }}
+{{- end }}
+{{- if ne (int .Values.replicas) 1 }}
+{{- fail "standalone password sessions currently require replicas: 1" }}
+{{- end }}
+{{- $auth := .Values.auth }}
+{{- if and $auth.bootstrap.enabled $auth.existingSecret }}
+{{- fail "choose auth.existingSecret or auth.bootstrap.enabled" }}
+{{- end }}
+{{- $name := printf "%s-web" .Release.Name | trunc 63 | trimSuffix "-" }}
+{{- $account := default $name $auth.serviceAccountName }}
+{{- if not $auth.serviceAccountName }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $account }}
+---
+{{- end }}
+{{- $claim := default (printf "%s-auth" $name | trunc 63 | trimSuffix "-") $auth.bootstrap.existingClaim }}
+{{- if and $auth.bootstrap.enabled (not $auth.bootstrap.existingClaim) }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $claim }}
+  annotations: {helm.sh/resource-policy: keep}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 64Mi}}
+  {{- with $auth.bootstrap.storageClass }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+---
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+spec:
+  replicas: 1
+  {{- if $auth.bootstrap.enabled }}
+  strategy: {type: Recreate}
+  {{- end }}
+  selector:
+    matchLabels: {app: {{ $name }}}
+  template:
+    metadata:
+      labels: {app: {{ $name }}}
+    spec:
+      serviceAccountName: {{ $account }}
+      automountServiceAccountToken: false
+      {{- with .Values.registry.pullSecret }}
+      imagePullSecrets: [{name: {{ . | quote }}}]
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        fsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: console
+          image: {{ .Values.image | quote }}
+          args: []
+          ports: [{name: http, containerPort: 8080}]
+          env:
+            - {name: KI2_API, value: "https://kubernetes.default.svc"}
+            - {name: KI2_CA, value: /trust/ca.crt}
+            - {name: BIND, value: "0.0.0.0"}
+            {{- if $auth.bootstrap.enabled }}
+            - {name: KI2_AUTH_BOOTSTRAP_DIR, value: /auth-state}
+            - name: KI2_AUTH_BOOTSTRAP_TTL
+              value: {{ $auth.bootstrap.tokenTTL | quote }}
+            {{- else }}
+            - {name: KI2_AUTH_SECRET_DIR, value: /auth}
+            {{- end }}
+            - name: KI2_AUTH_PUBLIC_ORIGIN
+              value: {{ required "auth.publicOrigin is required" $auth.publicOrigin | quote }}
+            - {name: KI2_AUTH_TOKEN_FILE, value: /identity/token}
+          volumeMounts:
+            {{- if $auth.bootstrap.enabled }}
+            - {name: credentials, mountPath: /auth-state}
+            {{- else }}
+            - {name: credentials, mountPath: /auth, readOnly: true}
+            {{- end }}
+            - {name: identity, mountPath: /identity, readOnly: true}
+            - {name: trust, mountPath: /trust, readOnly: true}
+          readinessProbe:
+            httpGet: {path: /healthz, port: http}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+      volumes:
+        - name: credentials
+          {{- if $auth.bootstrap.enabled }}
+          persistentVolumeClaim: {claimName: {{ $claim }}}
+          {{- else }}
+          secret:
+            secretName: {{ $auth.existingSecret | quote }}
+            defaultMode: 0440
+            items:
+              - {key: username, path: username}
+              - {key: passwordHash, path: passwordHash}
+          {{- end }}
+        - name: identity
+          projected:
+            sources:
+              - serviceAccountToken:
+                  path: token
+                  expirationSeconds: 3600
+        - name: trust
+          configMap: {name: kube-root-ca.crt}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+spec:
+  selector: {app: {{ $name }}}
+  ports: [{name: http, port: 8080, targetPort: http}]
+{{- end }}

@@ -5,7 +5,7 @@ import { resources, nsOK } from './kube.mjs'
 import { helmPlan, catalog } from './catalog.mjs'
 import { stream } from './streams.mjs'
 
-const kinds = 'Pod Service PersistentVolumeClaim Deployment StatefulSet DaemonSet ReplicaSet Job CronJob Ingress NetworkPolicy ConfigMap ServiceAccount ResourceQuota Namespace Node PersistentVolume StorageClass'.split(' ')
+const kinds = 'Pod Service PersistentVolumeClaim Deployment StatefulSet DaemonSet ReplicaSet Job CronJob Ingress NetworkPolicy ConfigMap ServiceAccount ResourceQuota Namespace Node PersistentVolume StorageClass LimitRange'.split(' ')
 export const types = Object.fromEntries(Object.keys(resources).map((key,i)=>[key,kinds[i]]))
 const tickets = new Map()
 const history = new Map()
@@ -69,7 +69,8 @@ async function resourcePlan(ctx,b) {
   }
   if (b.action==='update' && obj.metadata.resourceVersion!==current.metadata.resourceVersion) error(409,'변경된 자원입니다. 다시 조회하세요.')
   if (['restart','scale','rollback','revisions'].includes(b.action)) {
-    check(b.resource==='deployments')
+    const supported=b.resource==='deployments'||b.resource==='statefulsets'&&['scale','restart'].includes(b.action)||b.resource==='daemonsets'&&b.action==='restart'
+    check(supported)
     obj=JSON.parse(JSON.stringify(current))
     delete obj.status
     delete obj.metadata.managedFields
@@ -77,6 +78,7 @@ async function resourcePlan(ctx,b) {
       check(Number.isSafeInteger(b.replicas) && b.replicas>=0 && b.replicas<=2147483647)
       obj.spec.replicas=b.replicas
     } else if (b.action==='restart') {
+      if(obj.spec.updateStrategy?.type==='OnDelete')error(409,'OnDelete 전략에서는 템플릿을 변경해도 Pod가 자동 재시작되지 않습니다.')
       const meta=obj.spec.template.metadata??={}
       ;(meta.annotations??={})['kubectl.kubernetes.io/restartedAt']=new Date().toISOString()
     } else {
@@ -139,7 +141,7 @@ export async function operate(ctx,input) {
     check(['monitor','create','update','delete','read','restart','scale','rollback','revisions','log','exec','poll','close','catalog','releases','history','install','upgrade','helmRollback','uninstall'].includes(b.action))
     meta={action:b.action,namespace:nsOK(b.namespace)?b.namespace:null,name:validName(b.name)?b.name:null,resource:Object.hasOwn(types,b.resource)?b.resource:null}
     let result
-    if (b.action==='monitor') result=await monitor(ctx.call,b.namespace)
+    if (b.action==='monitor') result=await monitor(ctx.call,b.namespace,b.eventUID)
     else if (b.action==='catalog') result={charts:catalog()}
     else if (['log','exec','poll','close'].includes(b.action)) {
       if (['log','exec'].includes(b.action)) {

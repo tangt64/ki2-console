@@ -4,15 +4,24 @@ import {isAbsolute} from 'node:path'
 import {createInterface} from 'node:readline'
 import {createHash} from 'node:crypto'
 
-const goActions=new Set(['exec','log','monitor','watch','catalog','releases','history','install','upgrade','helmRollback','uninstall','create','read','update','apply','delete','list','discover','template','audit','restart','scale','rollback','revisions'])
+const goActions=new Set(['exec','log','vmconsole','vmvnc','searchlogs','runpods','snapshotschedules','topology','topologyflows','servicebackends','pvcpods','pvcbrowse','secretmetadata','secretcreate','secretrotate','secretdelete','permissions','namespacerules','registry','registrytags','registrydetail','repositorycharts','monitor','diagnose-pod','watch','catalog','releases','history','install','upgrade','helmRollback','uninstall','create','read','update','apply','delete','list','discover','template','audit','restart','scale','rollback','revisions'])
 export function usesGo(body){
- if(body?.action==='poll'||body?.action==='close')return typeof body.id==='string'&&(body.id.startsWith('go-log-')||body.id.startsWith('go-exec-'))
+ if(body?.action==='poll'||body?.action==='close')return typeof body.id==='string'&&(body.id.startsWith('go-log-')||body.id.startsWith('go-exec-')||body.id.startsWith('go-vmconsole-')||body.id.startsWith('go-vmvnc-'))
  return goActions.has(body?.action)||(body?.action==='confirm'&&String(body.ticket).startsWith('go-'))
 }
 
+const workerSettings=[
+ 'PATH','KI2_STATE_FILE','KI2_HELM_DRIVER','KI2_CLUSTER_SETTINGS','KI2_CLUSTER_DOMAIN','KI2_PVC_INSPECTOR_IMAGE',
+ 'KI2_PROMETHEUS_NAMESPACE','KI2_PROMETHEUS_SERVICE','KI2_PROMETHEUS_PORT_NAME','KI2_GRAFANA_DASHBOARD_URL',
+ 'KI2_LOKI_NAMESPACE','KI2_LOKI_SERVICE','KI2_ZOT_NAMESPACE','KI2_ZOT_SERVICE','KI2_ZOT_PORT',
+ 'KI2_HELM_OCI_CATALOG','KI2_HELM_OCI_AUTH_FILE','KI2_HELM_METALLB_ENABLED',
+ 'KI2_FLUX_SOURCE_NAMESPACE','KI2_FLUX_SOURCE_SERVICE',
+ 'KI2_DIAGNOSIS_LLM_URL','KI2_DIAGNOSIS_LLM_MODEL','KI2_DIAGNOSIS_LLM_API_KEY_FILE',
+]
+
 // One private worker per shared adapter. The pipe carries no browser-supplied connection settings.
-let watchers=0
-export function operationsWorker(binary,watch=false){
+let watchers=0,diagnoses=0
+export function operationsWorker(binary,watch=false,isolatedDiagnosis=false){
  if(!isAbsolute(binary))throw Error('Invalid Go binary')
  let child,queue=[]
  const stop=worker=>{
@@ -22,7 +31,10 @@ export function operationsWorker(binary,watch=false){
   for(const pending of queue.splice(0)){clearTimeout(pending.timer);pending.reject(Error('Go worker unavailable'))}
  }
  function start(){
-  const worker=child=spawn(binary,[watch?'portal-watch':'portal-ops'],{stdio:['pipe','pipe','inherit'],env:{PATH:process.env.PATH,KI2_STATE_FILE:process.env.KI2_STATE_FILE,KI2_CATALOG_DIR:process.env.KI2_CATALOG_DIR||fileURLToPath(new URL('../server/catalog/',import.meta.url)),KI2_HELM_DRIVER:process.env.KI2_HELM_DRIVER},windowsHide:true})
+  const worker=child=spawn(binary,[watch?'portal-watch':'portal-ops'],{stdio:['pipe','pipe','inherit'],env:{
+   ...Object.fromEntries(workerSettings.filter(name=>process.env[name]!==undefined).map(name=>[name,process.env[name]])),
+   KI2_CATALOG_DIR:process.env.KI2_CATALOG_DIR||fileURLToPath(new URL('../server/catalog/',import.meta.url)),
+  },windowsHide:true})
   for(const stream of [worker,worker.stdin,worker.stdout])stream.on('error',()=>stop(worker))
   worker.on('exit',()=>stop(worker))
   createInterface({input:worker.stdout}).on('line',line=>{
@@ -35,15 +47,20 @@ export function operationsWorker(binary,watch=false){
   })
   return worker
  }
- function run(conn,userID,actor,body){
+ function run(conn,userID,actor,body,groups=[]){
   if(!Number.isSafeInteger(userID)||userID<1||!actor||!usesGo(body)||Object.keys(body).some(k=>k!==k.toLowerCase()))throw Error('Invalid operation')
+  if(!isolatedDiagnosis&&body.action==='diagnose-pod'){
+   if(diagnoses>=2)return Promise.resolve([429,{error:'다른 LLM 질의가 진행 중입니다. 잠시 후 다시 시도하세요.'}])
+   const one=operationsWorker(binary,false,true);diagnoses++
+   return Promise.resolve().then(()=>one.run(conn,userID,actor,body,groups)).finally(()=>{diagnoses--;one.close()})
+  }
   if(!watch&&body.action==='watch'){
    if(watchers>=12)throw Error('Watch busy')
    const one=operationsWorker(binary,true);watchers++
-   return one.run(conn,userID,actor,body).finally(()=>{watchers--;one.close()})
+   return one.run(conn,userID,actor,body,groups).finally(()=>{watchers--;one.close()})
   }
   const payload=JSON.stringify({server:conn.server.origin,ca:conn.ca.toString('base64'),cert:conn.cert.toString('base64'),key:conn.key.toString('base64'),
-   userID,actor:createHash('sha256').update(actor).digest('hex'),body})
+   userID,groups,actor:createHash('sha256').update(actor).digest('hex'),body})
   if(Buffer.byteLength(payload)>=2**21||queue.length>=16)throw Error('Go worker busy')
   const worker=child||start()
   return new Promise((resolve,reject)=>{

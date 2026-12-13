@@ -20,7 +20,7 @@ try{
     const button=portal.getByRole('button',{name:'KI² Console',exact:true})
     await button.first().waitFor()
     if(await button.count()!==1)throw Error('테스트 클러스터의 콘솔 버튼을 하나로 식별할 수 없습니다.')
-    return firstPods(ctx,portal,button,{base:new URL('/api/magnum/clusters/1/ki2/',origin),expected,version:env.KI2_EXPECT_VERSION||'v0.2.0-beta.1'})
+    return firstPods(ctx,portal,button,{base:new URL('/api/magnum/clusters/1/ki2/',origin),expected,expectedClient:env.KI2_EXPECT_CLIENT,version:env.KI2_EXPECT_VERSION||'v0.2.0-beta.1'})
   }
   const result=await report()
   console.log(JSON.stringify(result))

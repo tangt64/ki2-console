@@ -5,8 +5,8 @@ import { listResources, resources } from '../server/kube.mjs'
 import { install } from '../plugins/helm.mjs'
 import { resolve } from 'node:path'
 
-test('18 scoped list paths, authorization and projection',async()=>{
-  assert.equal(Object.keys(resources).length,18)
+test('19 scoped list paths, authorization and projection',async()=>{
+  assert.equal(Object.keys(resources).length,19)
   for(const [kind,[group,,global]] of Object.entries(resources)){
     const ns=global?undefined:'team'
     const [code,data]=await listResources(async(path,method,body)=>{

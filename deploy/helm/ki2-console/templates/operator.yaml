@@ -1,3 +1,4 @@
+{{- if not (or .Values.auth.existingSecret .Values.auth.bootstrap.enabled) }}
 {{- if and (gt (int .Values.replicas) 1) (not .Values.stateSecret) }}{{ fail "multiple API replicas require stateSecret" }}{{ end }}
 {{- if and .Values.stateSecret (not (regexMatch "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$" .Values.stateSecret)) }}{{ fail "invalid stateSecret" }}{{ end }}
 {{- if or (lt (int .Values.operatorReplicas) 1) (gt (int .Values.operatorReplicas) 5) }}{{ fail "operatorReplicas must be 1..5" }}{{ end }}
@@ -87,6 +88,53 @@ spec:
               value: {{ .Values.image | quote }}
             - name: KI2_PULL_SECRET
               value: {{ .Values.registry.pullSecret | quote }}
+            {{- with .Values.integrations }}
+            - name: KI2_PROMETHEUS_NAMESPACE
+              value: {{ .prometheus.namespace | quote }}
+            - name: KI2_PROMETHEUS_SERVICE
+              value: {{ .prometheus.service | quote }}
+            - name: KI2_PROMETHEUS_PORT_NAME
+              value: {{ .prometheus.portName | default "http" | quote }}
+            - name: KI2_GRAFANA_DASHBOARD_URL
+              value: {{ .grafana.dashboardURL | quote }}
+            {{- with .diagnosisLLM }}
+            - name: KI2_DIAGNOSIS_LLM_URL
+              value: {{ .url | quote }}
+            - name: KI2_DIAGNOSIS_LLM_MODEL
+              value: {{ .model | quote }}
+            - name: KI2_DIAGNOSIS_LLM_KEY_SECRET
+              value: {{ .apiKeySecret | quote }}
+            {{- end }}
+            - name: KI2_LOKI_NAMESPACE
+              value: {{ .loki.namespace | quote }}
+            - name: KI2_LOKI_SERVICE
+              value: {{ .loki.service | quote }}
+            - name: KI2_ZOT_NAMESPACE
+              value: {{ .zot.namespace | quote }}
+            - name: KI2_ZOT_SERVICE
+              value: {{ .zot.service | quote }}
+            - name: KI2_ZOT_PORT
+              value: {{ .zot.port | quote }}
+            {{- with .flux }}
+            - name: KI2_FLUX_SOURCE_NAMESPACE
+              value: {{ .sourceNamespace | quote }}
+            - name: KI2_FLUX_SOURCE_SERVICE
+              value: {{ .sourceService | quote }}
+            {{- end }}
+            {{- $oci := .helmOCI.charts | default dict }}
+            {{- if .helmOCI.enableInfrastructureCharts }}
+            {{- $oci = mergeOverwrite (dict) .helmOCI.infrastructureCharts $oci }}
+            {{- end }}
+            {{- with .helmOCI.credentialsSecret }}
+            {{- if not (regexMatch "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$" .) }}{{ fail "invalid Helm OCI credentialsSecret name" }}{{ end }}
+            - name: KI2_HELM_OCI_AUTH_SECRET
+              value: {{ . | quote }}
+            {{- end }}
+            - name: KI2_HELM_OCI_CATALOG
+              value: {{ $oci | toJson | quote }}
+            - name: KI2_HELM_METALLB_ENABLED
+              value: {{ .helmOCI.enableInfrastructureCharts | default false | quote }}
+            {{- end }}
             - name: KI2_RELEASE
               value: {{ .Release.Name | quote }}
             - name: KI2_ACCESS_NAMESPACE
@@ -113,4 +161,6 @@ metadata:
   namespace: {{ .Release.Namespace }}
 spec:
   replicas: {{ .Values.replicas }}
+{{- end }}
+
 {{- end }}

@@ -313,3 +313,36 @@ func TestNamespaceForm(t *testing.T) {
 		t.Fatalf("stale form %d", code)
 	}
 }
+
+func TestMigrationDetailsMatchesVMIUID(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		vmiUID     string
+		status     int
+		wantTarget string
+	}{
+		{"same-migration", "migration-1", 200, "worker-2"},
+		{"newer-migration", "migration-2", 200, ""},
+		{"vmi-rbac-denied", "migration-1", 403, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/apis/kubevirt.io/v1/namespaces/team/virtualmachineinstances/demo" {
+					t.Errorf("unexpected request %s", r.URL.Path)
+				}
+				w.WriteHeader(tc.status)
+				fmt.Fprintf(w, `{"kind":"VirtualMachineInstance","metadata":{"name":"demo","namespace":"team","uid":"vmi-one","resourceVersion":"1"},"status":{"migrationState":{"migrationUid":%q,"sourceNode":"other","targetNode":"worker-2"}}}`, tc.vmiUID)
+			}))
+			defer srv.Close()
+			c := cluster{srv.Client(), srv.URL}
+			data := c.migrationDetails(t.Context(), resource{Kind: "VirtualMachineInstanceMigration", Version: "kubevirt.io/v1"}, input{Namespace: "team"}, obj{
+				"metadata": obj{"uid": "migration-1"},
+				"spec":     obj{"vmiName": "demo"},
+				"status":   obj{"phase": "Running", "migrationState": obj{"sourceNode": "worker-1"}},
+			})
+			if data["phase"] != "Running" || data["sourceNode"] != "worker-1" || data["targetNode"] != tc.wantTarget {
+				t.Fatalf("unexpected migration details: %#v", data)
+			}
+		})
+	}
+}

@@ -1,6 +1,15 @@
 image: registry.example.invalid/ki2/console:0.2.0-beta.1
 createInstance: true
 replicas: 1
+auth:
+  bootstrap:
+    enabled: false
+    tokenTTL: 30m
+    storageClass: ""
+    existingClaim: ""
+  existingSecret: ""
+  publicOrigin: ""
+  serviceAccountName: ""
 terminalLab:
   userId: ""
   namespace: default
@@ -15,8 +24,45 @@ registry:
     key: ""
     refreshInterval: "1h"
 
+integrations:
+  diagnosisLLM:
+    url: ""
+    model: ""
+    apiKeySecret: ""
+  prometheus:
+    namespace: ""
+    service: ""
+    portName: http
+  grafana:
+    dashboardURL: ""
+  loki:
+    namespace: ""
+    service: ""
+  zot:
+    namespace: ""
+    service: ""
+    port: "5000"
+  flux:
+    sourceNamespace: flux-system
+    sourceService: source-controller
+  helmOCI:
+    enableInfrastructureCharts: false
+    credentialsSecret: ""
+    infrastructureCharts:
+      traefik: oci://ghcr.io/traefik/helm/traefik@sha256:d7379651650a56289b52f3eaaed781e07349175312719e5b3fa260a6f6856a35
+      cert-manager: oci://quay.io/jetstack/charts/cert-manager@sha256:e482675aec32862d323a9218293ff7de81192337998615e4378c56498473f240
+      prometheus: oci://ghcr.io/prometheus-community/charts/prometheus@sha256:3e2a824f4876fb6274018a8b4078345e185e83a78b2deeb1cd98221f5605f340
+      kube-prometheus-stack: oci://ghcr.io/prometheus-community/charts/kube-prometheus-stack@sha256:611ba5d72fc0f2b83c1e2401c857d4da6262c5740612cb86712c12dd63fa2948
+      grafana: oci://ghcr.io/grafana-community/helm-charts/grafana@sha256:1be9a71ab95ae123053d88aa66f61b3f482ae506fac5d7273d48e3493025edc1
+      loki: oci://ghcr.io/grafana-community/helm-charts/loki@sha256:728808388e9fa1b7c2a120ebe33fab969730367d3b14a885c134807bccf85ba9
+      alertmanager: oci://ghcr.io/prometheus-community/charts/alertmanager@sha256:41a9d7e8f7110eb8f6b418a70b9ef682a705dfa2223efae628cee6f483f88bf1
+    charts: {}
+
 operatorReplicas: 2
 stateSecret: ""
 addons:
   alerts: false
 terminalWatch: false
+
+snapshotSchedules: []
+backupSchedules: []

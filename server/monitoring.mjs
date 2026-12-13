@@ -15,12 +15,15 @@ function metric(x){
  }
  return {name:x.metadata.name,namespace:x.metadata.namespace,cpu:sum('cpu',1000),memory:sum('memory',1/1048576),time:x.timestamp}
 }
-export async function monitor(call,namespace=''){
+export async function monitor(call,namespace='',eventUID=''){
+ if(typeof eventUID!=='string'||(eventUID&&!/^[a-zA-Z0-9._-]{1,128}$/.test(eventUID)))throw Object.assign(Error('이벤트 대상 UID를 확인하세요.'),{code:400})
  if(namespace!==''&&!nsOK(namespace))throw Object.assign(Error('네임스페이스를 확인하세요.'),{code:400})
  const scope=namespace?'/namespaces/'+namespace:''
- async function list(url,project){
+ async function list(url,project,uid=''){
   try{
-   const {status,data}=await call(url+'?limit=250','GET')
+   const query=new URLSearchParams({limit:'250'})
+   if(uid)query.set('fieldSelector','involvedObject.uid='+uid)
+   const {status,data}=await call(url+'?'+query,'GET')
    if(status!==200||!Array.isArray(data?.items))return {status:status===200?502:status,items:[]}
    return {status,partial:Boolean(data.metadata?.continue)||data.items.length>250,items:data.items.slice(0,250).map(project).filter(Boolean)}
   }catch{return {status:502,items:[]}}
@@ -29,7 +32,7 @@ export async function monitor(call,namespace=''){
  const [pods,nodes,events,addons]=await Promise.all([
   list(base+scope+'/pods',metric),
   namespace?null:list(base+'/nodes',metric),
-  list('/api/v1'+scope+'/events',x=>({name:x.involvedObject?.name,namespace:x.metadata.namespace,type:x.type,reason:x.reason,count:x.count||1,time:x.lastTimestamp||x.eventTime||x.metadata.creationTimestamp})),
+  list('/api/v1'+scope+'/events',x=>({name:x.involvedObject?.name,namespace:x.metadata.namespace,kind:x.involvedObject?.kind,uid:x.involvedObject?.uid,targetNamespace:x.involvedObject?.namespace,type:x.type,reason:x.reason,count:x.count||1,time:x.lastTimestamp||x.eventTime||x.metadata.creationTimestamp}),eventUID),
   list('/api/v1'+scope+'/pods',x=>{
    const {name,namespace,labels}=x.metadata
    const id=labels?.['app.kubernetes.io/name']||labels?.app||name

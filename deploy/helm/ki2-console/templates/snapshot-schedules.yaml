@@ -1,0 +1,173 @@
+{{- $schedules := list }}
+{{- range .Values.snapshotSchedules }}
+{{- $schedules = append $schedules (merge (dict "backup" false) .) }}
+{{- end }}
+{{- range .Values.backupSchedules }}
+{{- $schedules = append $schedules (merge (dict "backup" true) .) }}
+{{- end }}
+{{- range $schedules }}
+{{- $name := required "snapshotSchedules.name is required" .name }}
+{{- $vm := required "snapshotSchedules.vm is required" .vm }}
+{{- $ns := default $.Release.Namespace .namespace }}
+{{- $keep := int (default 0 .keep) }}
+{{- $keepDays := int (default 0 .keepDays) }}
+{{- $pvc := "" }}
+{{- $tracker := default "" .tracker }}
+{{- $fullEvery := int (default 16 .fullEvery) }}
+{{- $pruneBackup := and .backup (or (gt $keep 0) (gt $keepDays 0)) }}
+{{- if .backup }}
+{{- $pvc = required "backupSchedules.pvc is required" .pvc }}
+{{- if and $tracker (or (lt $fullEvery 2) (gt $fullEvery 32)) }}
+{{- fail "tracked backup fullEvery must be between 2 and 32" }}
+{{- end }}
+
+{{- end }}
+{{- if or (not (regexMatch "^[a-z0-9]([-a-z0-9]{0,50}[a-z0-9])?$" $name)) (lt $keep 0) (gt $keep 200) (lt $keepDays 0) (gt $keepDays 3650) }}
+{{- fail "invalid VM schedule name or retention policy" }}
+{{- end }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+  namespace: {{ $ns }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}
+  namespace: {{ $ns }}
+rules:
+  - apiGroups: ["kubevirt.io"]
+    resources: ["virtualmachines"]
+    resourceNames: [{{ $vm | quote }}]
+    verbs: ["get"]
+  {{- if .backup }}
+  - apiGroups: [""]
+    resources: ["persistentvolumeclaims"]
+    resourceNames: [{{ $pvc | quote }}]
+    verbs: ["get"]
+  - apiGroups: ["backup.kubevirt.io"]
+    resources: ["virtualmachinebackups"]
+    verbs: ["create", "get"{{ if or $pruneBackup $tracker }}, "list"{{ end }}{{ if or $pruneBackup $tracker }}, "patch"{{ end }}]
+  {{- if $tracker }}
+  - apiGroups: ["backup.kubevirt.io"]
+    resources: ["virtualmachinebackuptrackers"]
+    resourceNames: [{{ $tracker | quote }}]
+    verbs: ["get", "watch"]
+  {{- end }}
+  {{- if $pruneBackup }}
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["list"]
+  {{- end }}
+  {{- else }}
+  - apiGroups: ["snapshot.kubevirt.io"]
+    resources: ["virtualmachinesnapshots"]
+    verbs: ["create", "get"{{ if or (gt $keep 0) (gt $keepDays 0) }}, "list", "delete"{{ end }}]
+  {{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}
+  namespace: {{ $ns }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ $ns }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $name }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ $name }}
+  namespace: {{ $ns }}
+  labels:
+    ki2console.io/workload: {{ ternary "vm-backup" "vm-snapshot" .backup }}
+  annotations:
+    ki2console.io/source-vm: {{ $vm | quote }}
+spec:
+  schedule: {{ required "snapshotSchedules.schedule is required" .schedule | quote }}
+  timeZone: {{ default "Etc/UTC" .timeZone | quote }}
+  suspend: {{ default false .suspend }}
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 300
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      activeDeadlineSeconds: {{ ternary 7260 660 .backup }}
+      backoffLimit: 1
+      template:
+        spec:
+          restartPolicy: Never
+          serviceAccountName: {{ $name }}
+          {{- if $pruneBackup }}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 107
+            runAsGroup: 107
+            fsGroup: 107
+            fsGroupChangePolicy: OnRootMismatch
+          volumes:
+            - name: backup-retention
+              persistentVolumeClaim:
+                claimName: {{ $pvc | quote }}
+          {{- end }}
+          {{- with $.Values.registry.pullSecret }}
+          imagePullSecrets:
+            - name: {{ . }}
+          {{- end }}
+          containers:
+            - name: snapshot
+              image: {{ $.Values.image | quote }}
+              command: ["/usr/local/bin/ki2-api", "snapshot-job"]
+              {{- if $pruneBackup }}
+              volumeMounts:
+                - name: backup-retention
+                  mountPath: /backup-retention
+              {{- end }}
+              securityContext:
+                allowPrivilegeEscalation: false
+                runAsNonRoot: true
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+              env:
+                - name: KI2_SNAPSHOT_NAMESPACE
+                  valueFrom:
+                    fieldRef:
+                      fieldPath: metadata.namespace
+                - name: KI2_SNAPSHOT_JOB
+                  valueFrom:
+                    fieldRef:
+                      fieldPath: metadata.labels['batch.kubernetes.io/job-name']
+                - name: KI2_SNAPSHOT_SCHEDULE
+                  value: {{ $name | quote }}
+                - name: KI2_SNAPSHOT_VM
+                  value: {{ $vm | quote }}
+                - name: KI2_SNAPSHOT_VERSION
+                  value: {{ default "v1beta1" .apiVersion | quote }}
+                - name: KI2_SNAPSHOT_KEEP
+                  value: {{ $keep | quote }}
+                - name: KI2_SNAPSHOT_KEEP_DAYS
+                  value: {{ $keepDays | quote }}
+                {{- if .backup }}
+                {{- if $tracker }}
+                - name: KI2_BACKUP_TRACKER
+                  value: {{ $tracker | quote }}
+                - name: KI2_BACKUP_FULL_EVERY
+                  value: {{ $fullEvery | quote }}
+                {{- end }}
+                - name: KI2_BACKUP_RECORD_SOURCE
+                  value: "true"
+                - name: KI2_BACKUP_PVC
+                  value: {{ $pvc | quote }}
+                - name: KI2_BACKUP_SKIP_QUIESCE
+                  value: {{ default false .skipQuiesce | quote }}
+                {{- end }}
+{{- end }}

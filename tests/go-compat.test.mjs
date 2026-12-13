@@ -1,29 +1,62 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {execFileSync,spawn} from 'node:child_process'
-import {mkdtempSync,readFileSync,rmSync} from 'node:fs'
+import {mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import https from 'node:https'
 import http from 'node:http'
-import {WebSocketServer} from 'ws'
+import {WebSocket,WebSocketServer} from 'ws'
 import {once} from 'node:events'
+import {createHash} from 'node:crypto'
 import {setTimeout as pause} from 'node:timers/promises'
 import {resources,listResources} from '../server/kube.mjs'
 import {portal} from '../plugins/portal.mjs'
 import {goList} from '../plugins/go-list.mjs'
 const binary=process.env.KI2_GO_BINARY_TEST
-test('Go 독립 서버와 터미널랩 경로가 기존 18종 자원 계약을 유지한다',{skip:!binary,timeout:60000},async t=>{
+test('Go 독립 서버와 터미널랩 경로가 기본 19종 자원 계약을 유지한다',{skip:!binary,timeout:60000},async t=>{
  const dir=mkdtempSync(join(tmpdir(),'ki2-test-'))
- t.after(()=>rmSync(dir,{recursive:true,force:true}))
+ const cleanup=[()=>rmSync(dir,{recursive:true,force:true})]
+ t.after(async()=>{
+  const failures=[]
+  for(const close of cleanup.reverse()){
+   try{await close()}catch(error){failures.push(error)}
+  }
+  if(failures.length)throw new AggregateError(failures,'Compatibility test cleanup failed')
+ })
  const crt=join(dir,'crt'),keyFile=join(dir,'key')
  execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-keyout',keyFile,'-out',crt,'-days','1','-subj','/CN=localhost','-addext','subjectAltName=IP:127.0.0.1'],{stdio:'ignore'})
  const cert=readFileSync(crt),key=readFileSync(keyFile)
  const item={metadata:{name:'one',namespace:'alpha'},data:{key:'private'},spec:{replicas:3,clusterIP:'None',policyTypes:['Ingress','Egress'],schedule:'0 * * * *'},status:{readyReplicas:2,phase:'Running',hard:{pods:3},numberReady:3,desiredNumberScheduled:5,conditions:[{type:'Complete',status:'True'},{type:'Ready',status:'True'}]},provisioner:'test'}
  await assert.rejects(goList(binary+'/unavailable',{server:new URL('https://localhost'),cert,key,ca:cert},42,'pods',''))
  assert.deepEqual(await goList(binary,{},42,'pods',['a','b']),[400,{error:'namespace'}])
- let commits=0
+ let commits=0,inventoryDown=false
  const paths=[]
+ const index='apiVersion: v1\nentries:\n  settings:\n    - version: 1.2.3\n'
+ const indexDigest='sha256:'+createHash('sha256').update(index).digest('hex')
+ for(const [name,value] of [['KI2_FLUX_SOURCE_NAMESPACE','gitops'],['KI2_FLUX_SOURCE_SERVICE','charts-api']]){
+  const old=process.env[name]
+  cleanup.push(()=>{if(old===undefined)delete process.env[name];else process.env[name]=old})
+  process.env[name]=value
+ }
+ const llmKey=join(dir,'llm-key')
+ writeFileSync(llmKey,'compat-provider-key\n',{mode:0o600})
+ const pendingLLM=[]
+ const llm=http.createServer(async(req,res)=>{
+  let raw=''
+  for await(const part of req)raw+=part
+  assert.equal(req.headers.authorization,'Bearer compat-provider-key')
+  assert.equal(req.url,'/v1/chat/completions')
+  assert.equal(JSON.parse(raw).model,'compat-model')
+  pendingLLM.push(()=>{res.setHeader('Content-Type','application/json');res.end(JSON.stringify({choices:[{message:{content:'compat answer'}}]}))})
+ })
+ llm.listen(0,'127.0.0.1');await once(llm,'listening')
+ cleanup.push(()=>{llm.closeAllConnections();llm.close()})
+ for(const [name,value] of [['KI2_DIAGNOSIS_LLM_URL','http://127.0.0.1:'+llm.address().port+'/v1/chat/completions'],['KI2_DIAGNOSIS_LLM_MODEL','compat-model'],['KI2_DIAGNOSIS_LLM_API_KEY_FILE',llmKey]]){
+  const old=process.env[name]
+  cleanup.push(()=>{if(old===undefined)delete process.env[name];else process.env[name]=old})
+  process.env[name]=value
+ }
  const feeds=new Map()
  const cluster=https.createServer({cert,key,ca:cert,requestCert:true,rejectUnauthorized:false},async(req,res)=>{
   const actor=req.headers['impersonate-user']
@@ -32,6 +65,45 @@ test('Go 독립 서버와 터미널랩 경로가 기존 18종 자원 계약을 �
   res.setHeader('content-type','application/json')
   let raw='';for await(const part of req)raw+=part
   const url=new URL(req.url,'https://localhost')
+
+  if(url.pathname==='/apis/authorization.k8s.io/v1/selfsubjectrulesreviews'){
+   assert.deepEqual(JSON.parse(raw).spec,{namespace:'alpha'})
+   res.writeHead(201)
+   res.end(JSON.stringify({status:{resourceRules:[{apiGroups:[''],resources:['pods/log'],verbs:['get'],resourceNames:['one']}],incomplete:false}}))
+   return
+  }
+  if(url.pathname==='/api/v1/namespaces/alpha/pods/one'){
+   res.end(JSON.stringify({metadata:{name:'one',namespace:'alpha',uid:'pod-one',resourceVersion:'12'},spec:{containers:[{name:'main'}]}}))
+   return
+  }
+  if(url.pathname==='/apis/batch/v1/namespaces/alpha/jobs/restore'){
+   res.end(JSON.stringify({metadata:{name:'restore',namespace:'alpha',uid:'job-one',resourceVersion:'16'}}))
+   return
+  }
+  if(inventoryDown&&url.pathname==='/apis/authorization.k8s.io/v1/selfsubjectaccessreviews'){res.writeHead(503);res.end();return}
+  if(url.pathname==='/apis/authorization.k8s.io/v1/selfsubjectaccessreviews'&&!url.searchParams.has('timeout')&&JSON.parse(raw).spec?.resourceAttributes?.verb==='list'){
+   assert.deepEqual(JSON.parse(raw).spec.resourceAttributes,{group:'',resource:'pods',verb:'list',namespace:'alpha'})
+   res.writeHead(201)
+   res.end(JSON.stringify({status:{allowed:true}}))
+   return
+  }
+  if(url.pathname==='/api/v1/namespaces/alpha/pods'&&url.searchParams.get('labelSelector')==='batch.kubernetes.io/controller-uid=job-one'){
+   const owner={apiVersion:'batch/v1',kind:'Job',name:'restore',uid:'job-one',controller:true}
+   res.end(JSON.stringify({items:[{metadata:{name:'job-pod',namespace:'alpha',ownerReferences:[owner]},status:{phase:'Succeeded'}}]}))
+   return
+  }
+  if(url.pathname==='/apis/snapshot.storage.k8s.io/v1'){
+   res.end(JSON.stringify({groupVersion:'snapshot.storage.k8s.io/v1',resources:[{name:'volumesnapshots',kind:'VolumeSnapshot',namespaced:true,verbs:['get','list']}]}))
+   return
+  }
+  if(url.pathname==='/apis/snapshot.storage.k8s.io/v1/namespaces/alpha/volumesnapshots/disk'){
+   res.end(JSON.stringify({metadata:{name:'disk',namespace:'alpha',uid:'vs-one',resourceVersion:'17'},spec:{source:{persistentVolumeClaimName:'source'}},status:{readyToUse:true,restoreSize:'2Gi'}}))
+   return
+  }
+  if(url.pathname==='/api/v1/namespaces/alpha/persistentvolumeclaims/source'){
+   res.end(JSON.stringify({metadata:{name:'source',namespace:'alpha',uid:'pvc-one',resourceVersion:'9'},spec:{storageClassName:'csi-test',volumeMode:'Filesystem'}}))
+   return
+  }
   if(raw&&JSON.parse(raw)?.spec?.resourceAttributes?.subresource==='exec'){
    assert.equal(url.pathname,'/apis/authorization.k8s.io/v1/selfsubjectaccessreviews')
    assert.deepEqual(JSON.parse(raw).spec.resourceAttributes,{namespace:'alpha',name:'one',verb:'create',group:'',resource:'pods',subresource:'exec'})
@@ -51,13 +123,30 @@ test('Go 독립 서버와 터미널랩 경로가 기존 18종 자원 계약을 �
    res.on('close',()=>feeds.delete(key))
    res.write('로그-비공개');return
   }
+  if(url.pathname==='/apis/source.toolkit.fluxcd.io/v1'){
+   res.end(JSON.stringify({groupVersion:'source.toolkit.fluxcd.io/v1',resources:[{name:'helmrepositories',kind:'HelmRepository',namespaced:true,verbs:['list']}]}))
+   return
+  }
+  if(url.pathname==='/apis/source.toolkit.fluxcd.io/v1/namespaces/alpha/helmrepositories/settings'){
+   res.end(JSON.stringify({metadata:{name:'settings',namespace:'alpha',uid:'repo',resourceVersion:'7'},status:{artifact:{path:'helmrepository/alpha/settings/index.yaml',digest:indexDigest}}}))
+   return
+  }
+  if(url.pathname==='/api/v1/namespaces/gitops/services/http:charts-api:http/proxy/helmrepository/alpha/settings/index.yaml'){
+   assert.equal(actor,'ki2:terminal-lab:42')
+   res.end(index)
+   return
+  }
   if(url.searchParams.get('limit')==='250'){
    assert.equal(req.method,'GET')
+   if(url.searchParams.has('fieldSelector')){
+    assert.equal(url.pathname,'/api/v1/namespaces/alpha/events')
+    assert.equal(url.searchParams.get('fieldSelector'),'involvedObject.uid=pod-one')
+   }
    assert(['/apis/metrics.k8s.io/v1beta1/namespaces/alpha/pods','/api/v1/namespaces/alpha/events','/api/v1/namespaces/alpha/pods'].includes(url.pathname))
    res.end(JSON.stringify({items:[{metadata:{name:'grafana-0',namespace:'alpha'},containers:[{usage:{cpu:'5m',memory:'1Mi'}}],message:'private'}]}))
    return
   }
-  if(!url.pathname.endsWith('/configmaps')||req.method!=='POST')assert.equal(url.searchParams.get('timeout'),'12s')
+  if(!url.pathname.endsWith('/configmaps')||req.method!=='POST')assert.equal(url.searchParams.get('timeout'),'12s',req.method+' '+url.pathname+url.search)
   url.searchParams.delete('timeout')
   if(req.method==='POST'&&url.pathname==='/api/v1/namespaces/alpha/configmaps'){
    assert.equal(req.method,'POST')
@@ -69,7 +158,7 @@ test('Go 독립 서버와 터미널랩 경로가 기존 18종 자원 계약을 �
   res.end(JSON.stringify(raw?{kind:'SelfSubjectAccessReview',apiVersion:'authorization.k8s.io/v1',status:{allowed:true}}:{kind:'List',apiVersion:'v1',items:[item]}))
  })
  const terminals=new WebSocketServer({server:cluster})
- t.after(()=>{for(const client of terminals.clients)client.terminate();terminals.close()})
+ cleanup.push(()=>{for(const client of terminals.clients)client.terminate();terminals.close()})
  terminals.on('connection',(socket,req)=>{
   const url=new URL(req.url,'https://localhost')
   assert.equal(url.pathname,'/api/v1/namespaces/alpha/pods/one/exec')
@@ -93,17 +182,20 @@ test('Go 독립 서버와 터미널랩 경로가 기존 18종 자원 계약을 �
   })
  })
  cluster.listen(0,'127.0.0.1');await once(cluster,'listening')
- t.after(()=>{cluster.closeAllConnections();cluster.close()})
+ cleanup.push(()=>{cluster.closeAllConnections();cluster.close()})
  const server=new URL('https://127.0.0.1:'+cluster.address().port)
  const ha=process.env.KI2_HA_TEST==='1'
  const port=ha?'18101':String(18000+process.pid%20000),base='http://127.0.0.1:'+port
  const startAPI=async port=>{
   const base='http://127.0.0.1:'+port
   const child=spawn(binary,[],{env:{...process.env,PATH:'/no-node-runtime',KI2_CA:crt,KI2_API:server.origin,BIND:'127.0.0.1',PORT:port,KI2_AUDIT_FILE:join(dir,'audit')},stdio:['ignore','ignore','inherit']})
-  t.after(async()=>{if(child.exitCode===null&&child.signalCode===null){const exit=once(child,'exit');child.kill();await exit}})
+  cleanup.push(async()=>{if(child.exitCode===null&&child.signalCode===null){const exit=once(child,'exit');child.kill();await exit}})
   for(let i=0;i<100;i++){if((await fetch(base+'/healthz').catch(()=>null))?.ok)break;await pause(60)}
+  assert.deepEqual(await (await fetch(base+'/healthz')).json(),{mode:'live'})
+  assert.equal((await fetch(base+'/api/v1/pods?namespace=default')).status,401)
   assert.equal(await (await fetch(base+'/')).text(),readFileSync('web/live.html','utf8'))
-  for(const [route,file] of [['/web/live.js','web/live.js'],['/web/xterm.js','node_modules/@xterm/xterm/lib/xterm.js'],['/web/xterm.css','node_modules/@xterm/xterm/css/xterm.css']]){
+  for(const path of ['/web/console.js','/prototype/index.html','/.git/config'])assert.equal((await fetch(base+path)).status,404)
+  for(const [route,file] of [['/web/live.js','web/live.js'],['/web/xterm.js','node_modules/@xterm/xterm/lib/xterm.js'],['/web/xterm.css','node_modules/@xterm/xterm/css/xterm.css'],['/web/yaml-editor.js','web/yaml-editor.js'],['/web/yaml-editor.css','web/yaml-editor.css'],['/web/vnc.js','web/vnc.js'],['/web/novnc/core/rfb.js','node_modules/@novnc/novnc/core/rfb.js']]){
    const res=await fetch(base+route)
    assert.equal(res.status,200)
    assert.match(res.headers.get('content-security-policy'),/frame-ancestors 'none'/)
@@ -113,7 +205,56 @@ test('Go 독립 서버와 터미널랩 경로가 기존 18종 자원 계약을 �
   for(const path of ['/server/main.mjs','/web/live.html','/web/xterm.js.map','/node_modules/@xterm/xterm/package.json'])assert.equal((await fetch(base+path)).status,404)
  }
  await startAPI(port)
- if(ha)await startAPI('18102')
+ if(ha){
+  await startAPI('18102')
+  const prefix='/api/magnum/clusters/1/ki2/'
+  const existing='existing-portal',go='go-console'
+  const writes=[]
+  const app=http.createServer(async(request,response)=>{
+   let body=''
+   for await(const chunk of request)body+=chunk
+   if(body)writes.push(body)
+   response.end(existing)
+  })
+  const wsServer=new WebSocketServer({server:app})
+  wsServer.on('connection',socket=>socket.on('message',message=>socket.send('legacy:'+message.toString())))
+  cleanup.push(()=>{for(const socket of wsServer.clients)socket.terminate();wsServer.close();app.closeAllConnections();app.close()})
+  app.listen(18301,'127.0.0.1');await once(app,'listening')
+  const legacySocket=new WebSocket('ws://127.0.0.1:18300'+prefix+'api/v1/pods')
+  cleanup.push(()=>legacySocket.terminate())
+  await once(legacySocket,'open')
+  const echo=async value=>{
+   const received=once(legacySocket,'message')
+   legacySocket.send(value)
+   assert.equal((await received)[0].toString(),'legacy:'+value)
+  }
+  await echo('before-routes')
+  const cases=[
+   [prefix,{},go],
+   ...['live.js','xterm.js','xterm.css','yaml-editor.js','yaml-editor.css','vnc.js','novnc/core/rfb.js'].map(name=>[prefix+'web/'+name,{},go]),
+   [prefix+'api/v1/pods?namespace=kube-system',{},go],
+   [prefix+'api/operations',{method:'POST',headers:{'X-KI2-Client':'v0.2.0-beta.1'}},go],
+   [prefix+'api/operations',{method:'POST',headers:{'X-KI2-Client':'v0.2.0-beta.1-monitor'}},'monitor-console'],
+   [prefix+'api/operations',{method:'POST',headers:[['X-KI2-Client','v0.2.0-beta.1-monitor'],['X-KI2-Client','old']]},existing],
+   [prefix+'api/operations',{method:'POST'},existing],
+   [prefix+'api/operations',{method:'POST',headers:{'X-KI2-Client':'v0.2.0-alpha.5'}},existing],
+   [prefix+'api/operations',{method:'POST',headers:[['X-KI2-Client','v0.2.0-beta.1'],['X-KI2-Client','old']]},existing],
+   [prefix+'api/v1/pods',{method:'DELETE'},existing],
+   [prefix+'api/v1/pods',{method:'PATCH'},existing],
+   [prefix+'unrelated',{},existing],
+   ['/api/magnum/clusters/10/ki2/',{},existing],
+   ['/api/magnum/clusters/2/ki2/web/yaml-editor.js',{},existing],
+  ]
+  for(const [path,init,expected] of cases){
+   const response=await fetch('http://127.0.0.1:18300'+path,init)
+   assert.equal(await response.text(),expected,path+' '+(init.method||'GET'))
+  }
+  const write=await fetch('http://127.0.0.1:18300'+prefix+'api/operations',{method:'POST',body:'existing-write'})
+  assert.equal(await write.text(),existing)
+  assert.deepEqual(writes,['existing-write'])
+  await echo('after-routes')
+  console.log('PASS HAProxy scoped console, legacy write body and continuous WebSocket')
+ }
  const headers={Authorization:'Bearer sample','Content-Type':'application/json','X-KI2-Action':'1'}
  for(const [kind,[,,global]] of Object.entries(resources)){
   for(const ns of global?['']:['','alpha']){
@@ -139,8 +280,29 @@ test('Go 독립 서버와 터미널랩 경로가 기존 18종 자원 계약을 �
  const adapter=makeAdapter()
  adapter.enqueue(record,uid)
  await adapter.tick()
- t.after(()=>adapter.close())
- adapter.register({post(path,...args){if(path.endsWith('/operations'))ops=args.at(-1)},get(path,...args){if(path.endsWith('/:resource'))route=args.at(-1)}})
+ cleanup.push(()=>adapter.close())
+ const editorRoutes=new Map()
+ adapter.register({
+  post(path,...args){if(path.endsWith('/operations'))ops=args.at(-1)},
+  get(path,...args){
+   if(path.endsWith('/:resource'))route=args.at(-1)
+   if(path.includes('/web/yaml-editor.')||path.endsWith('/web/vnc.js')||path.endsWith('/web/novnc/core/rfb.js'))editorRoutes.set(path.split('/').at(-1),args.at(-1))
+  },
+ })
+ for(const [name,type,source] of [['yaml-editor.js','js'],['yaml-editor.css','css'],['vnc.js','js'],['rfb.js','js','node_modules/@novnc/novnc/core/rfb.js']]){
+  const serve=editorRoutes.get(name)
+  assert.equal(typeof serve,'function')
+  const get=id=>serve({params:{id:'7'},user:{id}},{
+   set(){},sendStatus:status=>status,type:value=>({send:payload=>[value,payload]}),
+  })
+  assert.equal(await get(43),404)
+  allow=false
+  assert.equal(await get(42),403)
+  allow=true
+  const [mime,bytes]=await get(42)
+  assert.equal(mime,type)
+  assert.deepEqual(bytes,readFileSync(source||'web/'+name))
+ }
  const run=id=>route({params:{id:'7',resource:'pods'},query:{namespace:'alpha'},user:{id}},
   {set(){},sendStatus:n=>n,status:n=>({json:body=>[n,body]})})
  const initial=contexts
@@ -151,6 +313,9 @@ test('Go 독립 서버와 터미널랩 경로가 기존 18종 자원 계약을 �
  assert.equal(paths.length,0)
  assert.deepEqual(await run(42),[200,{items:[{name:'one',phase:'Running'}],truncated:false}])
  assert.equal(paths.length,2)
+ inventoryDown=true
+ assert.deepEqual(await run(42),[503,{error:'authorization review unavailable'}])
+ inventoryDown=false
  const studio={action:'template',resource:'deployments',namespace:'alpha'}
  const shared=async(body,sessionID='session')=>ops({sessionID,params:{id:'7'},headers:{'x-ki2-action':'1','content-type':'application/json'},user:{id:42},body},
   {set(){},sendStatus:n=>[n],status:n=>({json:data=>[n,data]})})
@@ -166,6 +331,28 @@ test('Go 독립 서버와 터미널랩 경로가 기존 18종 자원 계약을 �
   const response=await fetch(base+'/api/operations',{method:'POST',headers:{...headers,Authorization:'Bearer '+token},body:JSON.stringify(body)})
   return [response.status,await response.json()]
  }
+
+ for(const call of [shared,send]){
+  const [rulesCode,rules]=await call({action:'namespacerules',namespace:'alpha'})
+  assert.equal(rulesCode,200)
+  assert.deepEqual(rules,{namespace:'alpha',items:[{groups:[''],resources:['pods/log'],verbs:['get'],names:['one']}],incomplete:false})
+  const [podCode,pod]=await call({action:'read',resource:'pods',namespace:'alpha',name:'one',id:'stream-access'})
+  assert.equal(podCode,200)
+  assert.deepEqual(pod.containers,['main'])
+  assert.deepEqual(pod.streamAccess,{log:200,exec:200})
+  const [jobCode,job]=await call({action:'runpods',resource:'jobs',namespace:'alpha',name:'restore'})
+  assert.equal(jobCode,200)
+  assert.deepEqual(job.items,[{name:'job-pod',phase:'Succeeded'}])
+  const [snapshotCode,volume]=await call({action:'read',resource:'snapshot.storage.k8s.io/v1/volumesnapshots',namespace:'alpha',name:'disk',id:'snapshot-restore'})
+  assert.equal(snapshotCode,200)
+  assert.deepEqual(volume.snapshot,{class:'csi-test',volumeMode:'Filesystem',size:'2Gi',ready:true})
+ }
+ assert.equal((await shared({action:'confirm',ticket:'old-node-ticket'}))[0],409)
+ assert.equal((await shared({action:'poll',id:'old-node-id'}))[0],404)
+ assert.equal((await shared({action:'not-an-operation'}))[0],400)
+ const [flowsStatus,flows]=await shared({action:'topologyflows',namespace:'alpha'})
+ assert.equal(flowsStatus,200)
+ assert.deepEqual(flows,{connected:false,flows:[]})
  assert.equal((await send({action:'confirm',ticket:'old-node-ticket'}))[0],409)
  assert.equal((await send({action:'poll',id:'old-node-id'}))[0],404)
  const monitor={action:'monitor',namespace:'alpha'}
@@ -174,8 +361,24 @@ test('Go 독립 서버와 터미널랩 경로가 기존 18종 자원 계약을 �
  assert.equal(snapshot[0],200)
  assert.equal(snapshot[1].pods.items[0].cpu,5)
  assert.equal(snapshot[1].nodes,null)
+ assert.equal(snapshot[1].diagnosisLLM,true)
  assert(!JSON.stringify(snapshot).includes('private'))
  assert.deepEqual(await send(monitor),snapshot)
+ const llmRequest={action:'diagnose-pod',resource:'pods',namespace:'alpha',name:'one',input:'진단해 주세요'}
+ const calls=[shared(llmRequest),shared(llmRequest)]
+ try{
+  for(let i=0;i<100&&pendingLLM.length!==2;i++)await pause(20)
+  assert.equal(pendingLLM.length,2)
+  assert.equal((await shared(llmRequest))[0],429)
+  const promptList=await Promise.race([shared({action:'namespacerules',namespace:'alpha'}),pause(1500).then(()=>[504])])
+  assert.equal(promptList[0],200,'LLM must not block the shared worker')
+ }finally{for(const respond of pendingLLM.splice(0))respond()}
+ for(const value of await Promise.all(calls))assert.deepEqual(value,[200,{answer:'compat answer'}])
+ const [indexStatus,indexBody]=await shared({action:'repositorycharts',resource:'source.toolkit.fluxcd.io/v1/helmrepositories',namespace:'alpha',name:'settings',input:'settings'})
+ assert.equal(indexStatus,200)
+ assert.deepEqual(indexBody.items,[{name:'settings',versions:['1.2.3']}])
+ const [detailStatus]=await shared({...monitor,eventuid:'pod-one'})
+ assert.equal(detailStatus,200)
  assert.equal((await send({...monitor,namespace:null}))[0],400)
  for(const call of [shared,send]){
   const [code,{id}]=await call({action:'log',resource:'pods',namespace:'alpha',name:'one',container:'main'})
@@ -225,7 +428,7 @@ test('Go 독립 서버와 터미널랩 경로가 기존 18종 자원 계약을 �
  }
  if(ha){
   const peer=makeAdapter()
-  t.after(()=>peer.close())
+  cleanup.push(()=>peer.close())
   let second
   peer.register({get(){},post(path,...args){if(path.endsWith('/operations'))second=args.at(-1)}})
   for(const [i,handler] of [ops,second].entries()){
@@ -238,7 +441,7 @@ test('Go 독립 서버와 터미널랩 경로가 기존 18종 자원 계약을 �
     })
    })
    host.listen(18201+i,'127.0.0.1');await once(host,'listening')
-   t.after(()=>{host.closeAllConnections();host.close()})
+   cleanup.push(()=>{host.closeAllConnections();host.close()})
   }
   for(const port of [18100,18200]){
    const call=async(body,cookie='')=>{

@@ -1,0 +1,12 @@
+# Use the KI² Console image containing the snapshot-job command.
+image: registry.example.invalid/ki2/console:0.2.0-beta.1
+registry:
+  pullSecret: ""
+snapshotSchedules:
+  - name: nightly-snapshot
+    vm: example-vm
+    schedule: "0 3 * * *"
+    timeZone: Etc/UTC
+    keep: 3
+    suspend: true
+backupSchedules: []

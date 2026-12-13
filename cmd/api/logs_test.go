@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -64,17 +65,26 @@ func TestLogDrain(t *testing.T) {
 }
 func TestLogAccess(t *testing.T) {
 	e := newEngine(io.Discard)
+	var authorizerError atomic.Bool
 	defer e.streams.stop()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != "POST" {
 			t.Error("followed despite denial")
 		}
-		fmt.Fprint(w, `{"status":{"allowed":true,"evaluationError":"unknown"}}`)
+		if authorizerError.Load() {
+			fmt.Fprint(w, `{"status":{"allowed":true,"evaluationError":"unknown"}}`)
+			return
+		}
+		fmt.Fprint(w, `{"status":{"allowed":false}}`)
 	}))
 	defer srv.Close()
 	c := cluster{srv.Client(), srv.URL}
 	b := input{Action: "log", Resource: "pods", Name: "p", Namespace: "team", Container: "main"}
 	if code, _ := e.operate(t.Context(), c, "a", b); code != 403 {
+		t.Fatal(code)
+	}
+	authorizerError.Store(true)
+	if code, _ := e.operate(t.Context(), c, "a", b); code != 502 {
 		t.Fatal(code)
 	}
 	for _, bad := range []string{"", "../pod", "a..b", "a?follow=true"} {
@@ -87,6 +97,45 @@ func TestLogAccess(t *testing.T) {
 		t.Fatal("reservation leak")
 	}
 }
+func TestRecentLogs(t *testing.T) {
+	e := newEngine(io.Discard)
+	defer e.streams.stop()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "POST" {
+			fmt.Fprint(w, `{"status":{"allowed":true}}`)
+			return
+		}
+		q := r.URL.Query()
+		if r.URL.Path != "/api/v1/namespaces/ns/pods/p/log" || q.Get("follow") != "false" || q.Get("tailLines") != "200" || q.Get("container") != "main" {
+			t.Error(r.URL)
+		}
+		fmt.Fprint(w, "recent example\n")
+	}))
+	defer srv.Close()
+	c := cluster{srv.Client(), srv.URL}
+	code, out := e.operate(t.Context(), c, "a", input{Action: "log", ID: "recent", Resource: "pods", Name: "p", Namespace: "ns", Container: "main"})
+	if code != 200 {
+		t.Fatal(code, out)
+	}
+	outID := out["id"].(string)
+	var data []byte
+	for deadline := time.Now().Add(time.Second); time.Now().Before(deadline); {
+		code, out = e.operate(t.Context(), c, "a", input{Action: "poll", ID: outID})
+		if code != 200 {
+			t.Fatal(code, out)
+		}
+		data = append(data, out["output"].([]byte)...)
+		if out["done"] == true {
+			if string(data) != "recent example\n" {
+				t.Fatal(string(data))
+			}
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatal("recent log did not finish")
+}
+
 func TestLogShutdown(t *testing.T) {
 	e := newEngine(io.Discard)
 	closed := make(chan struct{})

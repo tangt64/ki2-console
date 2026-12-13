@@ -1,0 +1,5 @@
+apiVersion: v2
+name: storage-class
+description: "기존 CSI 또는 로컬 프로비저너에 연결하는 StorageClass"
+version: 0.1.0
+type: application

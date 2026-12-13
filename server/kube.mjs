@@ -41,6 +41,7 @@ export const resources = {
   nodes: ['', p => p.status?.conditions?.find(c=>c.type==='Ready')?.status === 'True' ? 'Ready' : 'NotReady', true],
   persistentvolumes: ['', phase, true],
   storageclasses: ['storage.k8s.io', p => p.provisioner || 'Unknown', true],
+  limitranges: ['', p => (p.spec?.limits?.length || 0) + ' limits'],
 }
 
 export async function listResources(call, resource, namespace) {
@@ -61,7 +62,16 @@ export async function listResources(call, resource, namespace) {
   const scope = !scoped ? '' : '/namespaces/'+namespace
   const list = await call(base+scope+'/'+resource+'?limit=100')
   if (list.status !== 200) return [[401,403,404].includes(list.status)?list.status:502,{error:'list failed'}]
-  const items = list.data.items.slice(0,100).map(p => ({name:p.metadata.name,...(!global && !scoped ? {namespace:p.metadata.namespace} : {}),phase:String(describe(p))}))
+  const items = list.data.items.slice(0,100).map(p => {
+    const row = {name:p.metadata.name,...(!global && !scoped ? {namespace:p.metadata.namespace} : {}),phase:String(describe(p))}
+    if (resource === 'nodes') {
+      const labels = p.metadata.labels || {}
+      row.role = ['node-role.kubernetes.io/control-plane','node-role.kubernetes.io/master'].some(key => Object.hasOwn(labels,key)) ? 'control-plane' : 'worker'
+      const internal = p.status?.addresses?.find(address => address.type === 'InternalIP')?.address
+      if (typeof internal === 'string') row.internalIP = internal
+    }
+    return row
+  })
   return [200,{items,truncated:!!list.data.metadata?.continue || list.data.items.length > 100}]
 }
 

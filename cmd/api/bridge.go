@@ -6,11 +6,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"k8s.io/client-go/rest"
 	"net/http"
 	"os"
+	"regexp"
 	"strings"
 	"time"
+
+	"k8s.io/client-go/rest"
 )
 
 func (e *engine) handle(w http.ResponseWriter, r *http.Request, base rest.Config) {
@@ -43,7 +45,9 @@ func (e *engine) handle(w http.ResponseWriter, r *http.Request, base rest.Config
 			return
 		}
 	}
-	base.BearerToken = auth[1]
+	if devEntry == nil || len(base.CertData) == 0 && base.BearerToken == "" {
+		base.BearerToken = auth[1]
+	}
 	c, err := connect(&base)
 	if err != nil {
 		reject(502, "upstream")
@@ -52,21 +56,39 @@ func (e *engine) handle(w http.ResponseWriter, r *http.Request, base rest.Config
 	ctx, cancel := context.WithTimeout(context.WithValue(r.Context(), sdkKey{}, &base), 210*time.Second)
 	defer cancel()
 	code, data := e.operate(ctx, c, hash(base.Host+"|"+auth[0]), b)
+	if code == statusClientClosedRequest && r.Context().Err() != nil {
+		return
+	}
 	reply(w, code, data)
+}
+
+var portalGroup = regexp.MustCompile("^ki2:terminal-lab:group:[a-z0-9][a-z0-9_-]{0,47}$")
+
+func validPortalGroups(groups []string) bool {
+	if len(groups) > 24 {
+		return false
+	}
+	for _, group := range groups {
+		if !portalGroup.MatchString(group) {
+			return false
+		}
+	}
+	return true
 }
 
 type portalRequest struct {
 	Server, Actor string
 	CA, Cert, Key []byte
 	UserID        int64
+	Groups        []string
 	Body          input
 }
 
 func (e *engine) portal(p portalRequest) (int, obj) {
-	if p.UserID < 1 || p.Actor == "" || len(p.CA) == 0 || len(p.Cert) == 0 || len(p.Key) == 0 {
+	if p.UserID < 1 || !validPortalGroups(p.Groups) || p.Actor == "" || len(p.CA) == 0 || len(p.Cert) == 0 || len(p.Key) == 0 {
 		return upstream(400)
 	}
-	cfg := &rest.Config{Host: p.Server, TLSClientConfig: rest.TLSClientConfig{CAData: p.CA, CertData: p.Cert, KeyData: p.Key}, Impersonate: rest.ImpersonationConfig{UserName: fmt.Sprintf("ki2:terminal-lab:%d", p.UserID)}}
+	cfg := &rest.Config{Host: p.Server, TLSClientConfig: rest.TLSClientConfig{CAData: p.CA, CertData: p.Cert, KeyData: p.Key}, Impersonate: rest.ImpersonationConfig{UserName: fmt.Sprintf("ki2:terminal-lab:%d", p.UserID), Groups: p.Groups}}
 	c, err := connect(cfg)
 	if err != nil {
 		return upstream(502)

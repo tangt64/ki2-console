@@ -1,0 +1,39 @@
+{
+  "type": "object",
+  "required": [
+    "provisioner",
+    "volumeBindingMode",
+    "reclaimPolicy",
+    "allowVolumeExpansion",
+    "parameters"
+  ],
+  "properties": {
+    "provisioner": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 253,
+      "pattern": "^[a-z0-9][a-z0-9./-]*[a-z0-9]$"
+    },
+    "volumeBindingMode": {
+      "enum": [
+        "Immediate",
+        "WaitForFirstConsumer"
+      ]
+    },
+    "reclaimPolicy": {
+      "enum": [
+        "Retain",
+        "Delete"
+      ]
+    },
+    "allowVolumeExpansion": {
+      "type": "boolean"
+    },
+    "parameters": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    }
+  }
+}

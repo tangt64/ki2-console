@@ -1,0 +1,5 @@
+apiVersion: v2
+name: vm-schedule
+description: "KubeVirt VM 스냅샷 또는 PVC 백업 일정"
+version: 0.1.0
+type: application

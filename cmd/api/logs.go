@@ -3,10 +3,17 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
+	"fmt"
 	"io"
+	"k8s.io/apimachinery/pkg/util/validation"
 	"net/http"
 	"net/url"
+	"os"
+	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -33,6 +40,7 @@ type podStream struct {
 	data           []byte
 	done           bool
 	stdin          chan string
+	drained        chan struct{}
 }
 
 func (p *streamPool) remove(s *podStream) {
@@ -86,6 +94,9 @@ func (p *streamPool) reserve(actor, action string) (*podStream, context.Context)
 	ctx, cancel := context.WithCancel(context.Background())
 	now := time.Now()
 	s := &podStream{id: "go-" + action + "-" + hex.EncodeToString(token[:]), actor: actor, cancel: cancel, idle: now.Add(streamIdle), deadline: now.Add(streamLife)}
+	if action == "vmvnc" {
+		s.drained = make(chan struct{}, 1)
+	}
 	p.active[s.id] = s
 	s.timer = time.AfterFunc(streamIdle, func() { p.expire(s) })
 	return s, ctx
@@ -102,11 +113,19 @@ func (p *streamPool) control(actor string, b input) (int, obj) {
 				return 200, obj{}
 			}
 			if s.stdin != nil && !s.done && b.Input != "" {
-				if len(b.Input) > 65536 || len(utf16.Encode([]rune(b.Input))) > 16384 {
+				if len(b.Input) > 65536 || s.drained == nil && len(utf16.Encode([]rune(b.Input))) > 16384 {
 					return failure(400, "입력이 너무 깁니다.")
 				}
+				text := b.Input
+				if s.drained != nil {
+					payload, err := base64.StdEncoding.Strict().DecodeString(text)
+					if err != nil {
+						return failure(400, "VNC 입력 형식을 확인하세요.")
+					}
+					text = string(payload)
+				}
 				select {
-				case s.stdin <- b.Input:
+				case s.stdin <- text:
 				default:
 					return upstream(429)
 				}
@@ -114,6 +133,12 @@ func (p *streamPool) control(actor string, b input) (int, obj) {
 			s.idle = now.Add(streamIdle)
 			data := s.data
 			s.data = nil
+			if s.drained != nil {
+				select {
+				case s.drained <- struct{}{}:
+				default:
+				}
+			}
 			if s.done {
 				p.remove(s)
 			}
@@ -152,7 +177,8 @@ func (p *streamPool) push(s *podStream, chunk []byte, done bool) bool {
 	return !done
 }
 func (e *engine) openStream(ctx context.Context, c cluster, actor string, b input) (int, obj) {
-	if b.Resource != "pods" || !namespaces.MatchString(b.Namespace) || !namespaces.MatchString(b.Container) {
+	vm := b.Action == "vmconsole" || b.Action == "vmvnc"
+	if !namespaces.MatchString(b.Namespace) || vm && b.Resource != "virtualmachineinstances" || !vm && (b.Resource != "pods" || !namespaces.MatchString(b.Container)) {
 		return upstream(400)
 	}
 	for _, part := range strings.Split(b.Name, ".") {
@@ -176,23 +202,15 @@ func (e *engine) openStream(ctx context.Context, c cluster, actor string, b inpu
 			p.mu.Unlock()
 		}
 	}()
-	attr := obj{"namespace": b.Namespace, "resource": "pods", "subresource": "log", "verb": "get", "name": b.Name, "group": ""}
-	if b.Action == "exec" {
-		attr["subresource"] = "exec"
-		attr["verb"] = "create"
+	if status := c.podStreamAccess(ctx, b); status != 200 {
+		return upstream(status)
 	}
-	decision, status := c.call(ctx, "POST", "/apis/authorization.k8s.io/v1/selfsubjectaccessreviews", wire(obj{
-		"apiVersion": "authorization.k8s.io/v1", "kind": "SelfSubjectAccessReview", "spec": obj{"resourceAttributes": attr},
-	}))
-	if status != 200 || field(decision, "status.allowed") != true || field(decision, "status.denied") == true || str(decision, "status.evaluationError", "") != "" {
-		return upstream(403)
-	}
-	if b.Action == "exec" {
+	if b.Action == "exec" || vm {
 		code, out := p.terminal(ctx, streamCtx, s, b)
 		opened = code == 200
 		return code, out
 	}
-	q := url.Values{"container": {b.Container}, "follow": {"true"}, "timestamps": {"true"}, "tailLines": {"200"}}
+	q := url.Values{"container": {b.Container}, "follow": {strconv.FormatBool(b.ID != "recent")}, "timestamps": {"true"}, "tailLines": {"200"}}
 	req, err := http.NewRequestWithContext(streamCtx, "GET", c.host+"/api/v1/namespaces/"+b.Namespace+"/pods/"+b.Name+"/log?"+q.Encode(), nil)
 	if err != nil {
 		return upstream(502)
@@ -225,4 +243,183 @@ func (e *engine) openStream(ctx context.Context, c cluster, actor string, b inpu
 	opened = true
 	p.mu.Unlock()
 	return 200, obj{"id": s.id}
+}
+
+func (c cluster) podStreamAccess(ctx context.Context, b input) int {
+	attr := obj{"namespace": b.Namespace, "resource": "pods", "subresource": "log", "verb": "get", "name": b.Name, "group": ""}
+	if b.Action == "exec" {
+		attr["subresource"] = "exec"
+		attr["verb"] = "create"
+	}
+	switch b.Action {
+	case "vmconsole", "vmvnc":
+		subresource := "console"
+		if b.Action == "vmvnc" {
+			subresource = "vnc"
+		}
+		attr["resource"], attr["subresource"], attr["group"] = "virtualmachineinstances", subresource, "subresources.kubevirt.io"
+	}
+	decision, status := c.call(ctx, "POST", "/apis/authorization.k8s.io/v1/selfsubjectaccessreviews", wire(obj{
+		"apiVersion": "authorization.k8s.io/v1", "kind": "SelfSubjectAccessReview", "spec": obj{"resourceAttributes": attr},
+	}))
+	if status != 200 {
+		return status
+	}
+	if str(decision, "status.evaluationError", "") != "" {
+		return 502
+	}
+	if field(decision, "status.allowed") != true || field(decision, "status.denied") == true {
+		return 403
+	}
+	return 200
+}
+
+func (c cluster) streamAccess(ctx context.Context, b input) obj {
+	var logStatus, execStatus int
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		logRequest := b
+		logRequest.Action = "log"
+		logStatus = c.podStreamAccess(ctx, logRequest)
+	})
+	wg.Go(func() {
+		execRequest := b
+		execRequest.Action = "exec"
+		execStatus = c.podStreamAccess(ctx, execRequest)
+	})
+	wg.Wait()
+	return obj{"log": logStatus, "exec": execStatus}
+}
+func lokiConfigured() bool {
+	return namespaces.MatchString(os.Getenv("KI2_LOKI_NAMESPACE")) && namespaces.MatchString(os.Getenv("KI2_LOKI_SERVICE"))
+}
+
+func (c cluster) searchPodLogs(ctx context.Context, b input) (int, obj) {
+	namespace, service := os.Getenv("KI2_LOKI_NAMESPACE"), os.Getenv("KI2_LOKI_SERVICE")
+	if !namespaces.MatchString(namespace) || !namespaces.MatchString(service) {
+		return failure(404, "Loki 로그 검색이 구성되지 않았습니다.")
+	}
+	if b.Resource != "pods" || !namespaces.MatchString(b.Namespace) || !namespaces.MatchString(b.Container) || len(validation.IsDNS1123Subdomain(b.Name)) != 0 || len(b.Input) > 200 {
+		return failure(400, "Pod, 컨테이너, 검색어를 확인하세요.")
+	}
+	if status := c.podStreamAccess(ctx, b); status != 200 {
+		return upstream(status)
+	}
+	pod, status := c.current(ctx, builtIn("pods"), b)
+	if status != 200 {
+		return upstream(status)
+	}
+	hasContainer := false
+	for _, field := range []string{"spec.containers", "spec.initContainers", "spec.ephemeralContainers"} {
+		for _, item := range array(pod, field) {
+			if str(object(item), "name", "") == b.Container {
+				hasContainer = true
+			}
+		}
+	}
+	if !hasContainer {
+		return upstream(404)
+	}
+	created, err := time.Parse(time.RFC3339Nano, str(pod, "metadata.creationTimestamp", ""))
+	if err != nil {
+		return upstream(502)
+	}
+	end := time.Now()
+	start := end.Add(-time.Hour)
+	if created.After(start) {
+		start = created
+	}
+	selector := fmt.Sprintf("{namespace=%q,pod=%q,container=%q}", b.Namespace, b.Name, b.Container)
+	if b.Input != "" {
+		selector += " |= " + strconv.Quote(b.Input)
+	}
+	args := url.Values{"query": {selector}, "start": {strconv.FormatInt(start.UnixNano(), 10)}, "end": {strconv.FormatInt(end.UnixNano(), 10)}, "limit": {"100"}, "direction": {"backward"}}
+	base := "/api/v1/namespaces/" + namespace + "/services/http:" + service + ":http/proxy/loki/api/v1/query_range"
+	result, status := c.call(ctx, "GET", base+"?"+args.Encode(), nil)
+	if status != 200 {
+		return upstream(status)
+	}
+	if result["status"] != "success" {
+		return upstream(502)
+	}
+	rows := []obj{}
+	total := 0
+	for _, item := range array(result, "data.result") {
+		for _, value := range array(object(item), "values") {
+			pair, ok := value.([]any)
+			if !ok || len(pair) < 2 || len(rows) >= 100 {
+				continue
+			}
+			timestamp, okTime := pair[0].(string)
+			line, okLine := pair[1].(string)
+			if !okTime || !okLine || len(timestamp) != 19 {
+				continue
+			}
+			if len(line) > 4096 {
+				line = strings.ToValidUTF8(line[:4096], "�") + "…"
+			}
+			if total+len(line) > 128*1024 {
+				continue
+			}
+			total += len(line)
+			rows = append(rows, obj{"time": timestamp, "line": line})
+		}
+	}
+	sort.SliceStable(rows, func(i, j int) bool { return rows[i]["time"].(string) < rows[j]["time"].(string) })
+	out := obj{"items": rows}
+	if b.Container == "alertmanager" {
+		deliveries := []obj{}
+		for _, row := range rows {
+			if entry := alertDeliveryEntry(row["time"].(string), row["line"].(string)); entry != nil {
+				deliveries = append(deliveries, entry)
+			}
+		}
+		out["deliveries"] = deliveries
+	}
+	return 200, out
+}
+
+// alertDeliveryEntry extracts only channel status fields from Alertmanager JSON logs.
+func alertDeliveryEntry(timestamp, line string) obj {
+	var entry struct {
+		Message     string `json:"msg"`
+		Component   string `json:"component"`
+		Receiver    string `json:"receiver"`
+		Integration string `json:"integration"`
+		Attempts    int    `json:"attempts"`
+	}
+	if json.Unmarshal([]byte(line), &entry) != nil || entry.Component != "dispatcher" ||
+		entry.Receiver == "" {
+		return nil
+	}
+	channel, index, ok := strings.Cut(entry.Integration, "[")
+	if !ok || !strings.HasSuffix(index, "]") {
+		return nil
+	}
+	if _, err := strconv.ParseUint(strings.TrimSuffix(index, "]"), 10, 16); err != nil {
+		return nil
+	}
+	switch channel {
+	case "email", "slack", "webhook":
+	default:
+		return nil
+	}
+	var state string
+	switch entry.Message {
+	case "Notify success":
+		state = "delivered"
+	case "Notify attempt failed, will retry later":
+		state = "retrying"
+	case "Notify failed":
+		state = "failed"
+	default:
+		return nil
+	}
+	row := obj{"time": timestamp, "receiver": entry.Receiver, "integration": entry.Integration, "state": state}
+	if entry.Attempts > 0 {
+		row["attempts"] = entry.Attempts
+	} else if state != "failed" {
+		return nil
+	}
+	return row
 }

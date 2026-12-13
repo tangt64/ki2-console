@@ -18,8 +18,10 @@ COPY --from=api /ki2-api /ki2-operator /usr/local/bin/
 COPY --from=assets /app/node_modules/@xterm/xterm/lib/xterm.js node_modules/@xterm/xterm/lib/
 COPY --from=assets /app/node_modules/@xterm/xterm/css/xterm.css node_modules/@xterm/xterm/css/
 COPY --from=assets /app/node_modules/@xterm/xterm/LICENSE node_modules/@xterm/xterm/
+COPY --from=assets /app/node_modules/@novnc/novnc node_modules/@novnc/novnc
 COPY server/catalog server/catalog
-COPY web/live.html web/live.js web/
+COPY deploy/helm/ki2-console/templates/snapshot-schedules.yaml server/catalog/vm-schedule/templates/
+COPY web/live.html web/live.js web/yaml-editor.js web/yaml-editor.css web/vnc.js web/
 USER 1000:1000
 ENV BIND=0.0.0.0
 EXPOSE 8080

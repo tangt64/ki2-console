@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -20,7 +21,7 @@ import (
 
 var namespaces = regexp.MustCompile("^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$")
 var groups = map[string]string{
-	"pods": "", "services": "", "persistentvolumeclaims": "", "configmaps": "", "serviceaccounts": "", "resourcequotas": "",
+	"pods": "", "services": "", "persistentvolumeclaims": "", "configmaps": "", "serviceaccounts": "", "resourcequotas": "", "limitranges": "",
 	"deployments": "apps", "statefulsets": "apps", "daemonsets": "apps", "replicasets": "apps",
 	"jobs": "batch", "cronjobs": "batch", "ingresses": "networking.k8s.io", "networkpolicies": "networking.k8s.io",
 	"namespaces": "", "nodes": "", "persistentvolumes": "", "storageclasses": "storage.k8s.io",
@@ -41,11 +42,15 @@ func str(m obj, path, def string) string {
 	return v
 }
 func num(m obj, path string, def int64) int64 {
-	v, ok := field(m, path).(int64)
-	if !ok {
-		return def
+	switch value := field(m, path).(type) {
+	case int64:
+		return value
+	case json.Number:
+		if parsed, err := value.Int64(); err == nil {
+			return parsed
+		}
 	}
-	return v
+	return def
 }
 func phase(kind string, m obj) string {
 	switch kind {
@@ -110,6 +115,8 @@ func phase(kind string, m obj) string {
 			return "Automount off"
 		}
 		return "Configured"
+	case "limitranges":
+		return fmt.Sprintf("%d limits", len(array(m, "spec.limits")))
 	case "resourcequotas":
 		a, _ := field(m, "status.hard").(obj)
 		return fmt.Sprintf("%d limits", len(a))
@@ -144,7 +151,7 @@ func kube(c *rest.Config) (dynamic.Interface, error) {
 	return dynamic.NewForConfigAndClient(c, &http.Client{Transport: limited{h.Transport}, Timeout: 12 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }})
 }
 func failure(code int, msg string) (int, obj) { return code, obj{"error": msg} }
-func list(ctx context.Context, client dynamic.Interface, kind, ns string) (int, obj) {
+func list(ctx context.Context, client dynamic.Interface, kind, ns, domain string) (int, obj) {
 	group, ok := groups[kind]
 	if !ok {
 		return failure(404, "resource")
@@ -164,7 +171,20 @@ func list(ctx context.Context, client dynamic.Interface, kind, ns string) (int, 
 	if apierrors.IsUnauthorized(err) {
 		return failure(401, "authentication")
 	}
-	if err != nil || field(result.Object, "status.allowed") != true || field(result.Object, "status.denied") == true || str(result.Object, "status.evaluationError", "") != "" {
+	if err != nil {
+		var transport *url.Error
+		switch {
+		case errors.Is(err, context.DeadlineExceeded), apierrors.IsTimeout(err), apierrors.IsServerTimeout(err):
+			return failure(504, "authorization review timed out")
+		case apierrors.IsServiceUnavailable(err):
+			return failure(503, "authorization review unavailable")
+		case errors.As(err, &transport), apierrors.IsInternalError(err):
+			return failure(502, "authorization review connection failed")
+		default:
+			return failure(403, "denied")
+		}
+	}
+	if field(result.Object, "status.allowed") != true || field(result.Object, "status.denied") == true || str(result.Object, "status.evaluationError", "") != "" {
 		return failure(403, "denied")
 	}
 	gvr := schema.GroupVersionResource{Group: group, Version: "v1", Resource: kind}
@@ -187,14 +207,39 @@ func list(ctx context.Context, client dynamic.Interface, kind, ns string) (int, 
 			break
 		}
 		row := obj{"name": item.GetName(), "phase": phase(kind, item.Object)}
+		networkSummary(row, item.Object, kind, domain)
+		if kind == "nodes" {
+			addNodeSummary(row, item.Object)
+		}
 		if ns == "" && !global[kind] {
 			row["namespace"] = item.GetNamespace()
 		}
 		rows = append(rows, row)
 	}
 	resultPage := obj{"items": rows, "truncated": page.GetContinue() != "" || len(page.Items) > 100}
+	if next := page.GetContinue(); next != "" {
+		resultPage["continue"] = next
+	}
 	if page.GetResourceVersion() != "" {
 		resultPage["cursor"] = page.GetResourceVersion()
 	}
 	return 200, resultPage
+}
+
+func addNodeSummary(row, manifest obj) {
+	labels, _, _ := u.NestedStringMap(manifest, "metadata", "labels")
+	_, control := labels["node-role.kubernetes.io/control-plane"]
+	_, legacy := labels["node-role.kubernetes.io/master"]
+	row["role"] = "worker"
+	if control || legacy {
+		row["role"] = "control-plane"
+	}
+	addresses, _, _ := u.NestedSlice(manifest, "status", "addresses")
+	for _, value := range addresses {
+		address, ok := value.(obj)
+		if ok && address["type"] == "InternalIP" {
+			row["internalIP"] = str(address, "address", "")
+			break
+		}
+	}
 }

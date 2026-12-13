@@ -1,0 +1,5 @@
+apiVersion: v2
+name: zot
+version: 0.1.0
+appVersion: "2.1.24"
+description: "테스트 전용 Zot · 임시 저장소 · 인증 없음 · NetworkPolicy 지원 전용 네임스페이스 필요"

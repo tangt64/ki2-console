@@ -1,0 +1,12 @@
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: {{ .Release.Name }}
+provisioner: {{ .Values.provisioner | quote }}
+volumeBindingMode: {{ .Values.volumeBindingMode | quote }}
+reclaimPolicy: {{ .Values.reclaimPolicy | quote }}
+allowVolumeExpansion: {{ .Values.allowVolumeExpansion }}
+{{- with .Values.parameters }}
+parameters:
+  {{- toYaml . | nindent 2 }}
+{{- end }}

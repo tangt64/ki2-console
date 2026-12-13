@@ -26,7 +26,7 @@ rules:
     verbs: [list]
   {{- end }}
   - apiGroups: [""]
-    resources: [pods, services, persistentvolumeclaims, serviceaccounts, resourcequotas{{ if $all }}, namespaces, configmaps{{ end }}]
+    resources: [pods, services, persistentvolumeclaims, serviceaccounts, resourcequotas, limitranges{{ if $all }}, namespaces, configmaps{{ end }}]
     verbs: [list{{ if .Values.terminalWatch }}, watch{{ end }}]
   - apiGroups: [apps]
     resources: [deployments, statefulsets, daemonsets, replicasets]

@@ -1,0 +1,6 @@
+# 클러스터에 이미 설치된 프로비저너 이름을 지정합니다.
+provisioner: rancher.io/local-path
+volumeBindingMode: WaitForFirstConsumer
+reclaimPolicy: Retain
+allowVolumeExpansion: false
+parameters: {}

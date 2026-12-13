@@ -1,6 +1,8 @@
-export function httpFailure(status){
+export function httpFailure(status,stage){
   if(status===401)return 'session_expired'
   if(status===403)return 'permission_denied'
+  if(status===502)return stage==='pods'?'cluster_unreachable':'gateway_unavailable'
+  if(status===503)return 'gateway_unavailable'
   if(status===504)return 'response_timeout'
   if(status>=400)return 'http_error'
   return null
@@ -14,7 +16,7 @@ export function comparePods(expected,visible){
 }
 
 // Observe both the SSO launch and the first GET. Never refresh, retry, or change the selected namespace.
-export async function firstPods(context,portal,button,{base,version,expected,slowMs=10000,timeoutMs=60000}){
+export async function firstPods(context,portal,button,{base,version,expected,expectedClient,slowMs=10000,timeoutMs=60000}){
   const started=performance.now()
   let stop,stage='sso'
   const failure=new Promise(resolve=>{stop=resolve})
@@ -29,10 +31,13 @@ export async function firstPods(context,portal,button,{base,version,expected,slo
       const document=u.pathname===base.pathname
       const pods=u.pathname===base.pathname+'api/v1/pods'
       if(!(launch||document||pods))return
-      const reason=httpFailure(r.status())
-      if(reason){stop({result:reason,stage:pods?'pods':'sso',status:r.status()});return}
+      if(pods&&r.request().method()!=='GET')return
+      if((document||pods)&&existing.has(r.frame().page()))return
+      const requestStage=pods?'pods':'sso'
+      const reason=httpFailure(r.status(),requestStage)
+      if(reason){stop({result:reason,stage:requestStage,status:r.status()});return}
       if(document)stage='pods'
-      if(pods&&r.request().method()==='GET')resolve(r)
+      if(pods)resolve(r)
     }
     context.on('response',onResponse)
   })
@@ -47,6 +52,10 @@ export async function firstPods(context,portal,button,{base,version,expected,slo
       if(body.truncated||body.partial)return {result:'partial_list'}
       await page.getByRole('heading',{name:'Pods',exact:true}).waitFor({timeout:timeoutMs})
       await page.getByText(version,{exact:true}).waitFor({timeout:timeoutMs})
+      if(expectedClient){
+        const actual=await page.locator('body').getAttribute('data-api-client')
+        if(actual!==expectedClient)return {result:'gateway_mismatch',expectedClient,actualClient:actual}
+      }
       await page.waitForFunction(()=>/^\d+개(?:$|\s)/.test(document.querySelector('#notice')?.textContent?.trim()||''),null,{timeout:timeoutMs})
       const visible=await page.locator('#items li').evaluateAll(rows=>rows.map(row=>row.querySelector('.space').textContent+'/'+row.querySelector('strong').textContent))
       const ns=await page.getByRole('combobox',{name:'네임스페이스'}).inputValue()

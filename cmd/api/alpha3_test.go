@@ -95,7 +95,7 @@ func TestSharedStore(t *testing.T) {
 	}
 }
 func TestWatch(t *testing.T) {
-	for _, event := range []string{"MODIFIED", "ADDED", "DELETED", "BOOKMARK", "GONE", "DENY"} {
+	for _, event := range []string{"MODIFIED", "ADDED", "DELETED", "BOOKMARK", "GONE", "DENY", "MALFORMED"} {
 		t.Run(event, func(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.URL.Path != "/api/v1/namespaces/alpha/pods" || r.URL.Query().Get("resourceVersion") != "42" || r.URL.Query().Get("watch") != "true" {
@@ -109,6 +109,10 @@ func TestWatch(t *testing.T) {
 					w.WriteHeader(403)
 					return
 				}
+				if event == "MALFORMED" {
+					fmt.Fprint(w, `{"type":`)
+					return
+				}
 				fmt.Fprintf(w, `{"type":"%s","object":{"metadata":{"resourceVersion":"43"},"spec":{"secret":"hidden"}}}`, event)
 			}))
 			defer srv.Close()
@@ -116,6 +120,12 @@ func TestWatch(t *testing.T) {
 			code, out := c.watch(t.Context(), builtIn("pods"), input{Cursor: "42", Namespace: "alpha"})
 			if event == "DENY" {
 				if code != 403 {
+					t.Fatal(code)
+				}
+				return
+			}
+			if event == "MALFORMED" {
+				if code != http.StatusBadGateway {
 					t.Fatal(code)
 				}
 				return
@@ -129,18 +139,56 @@ func TestWatch(t *testing.T) {
 		})
 	}
 }
+func TestWatchClientCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	started := make(chan struct{})
+	stopped := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		w.(http.Flusher).Flush()
+		close(started)
+		<-r.Context().Done()
+		close(stopped)
+	}))
+	defer srv.Close()
+	go func() {
+		select {
+		case <-started:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	c := cluster{srv.Client(), srv.URL}
+	var audit bytes.Buffer
+	e := newEngine(&audit)
+	defer e.streams.stop()
+	code, out := e.operate(ctx, c, "alice", input{Action: "watch", Resource: "pods", Cursor: "42"})
+	if code != statusClientClosedRequest || audit.Len() != 0 {
+		t.Fatalf("canceled watch: status %d, response %v, audit %s", code, out, &audit)
+	}
+	select {
+	case <-stopped:
+	case <-time.After(time.Second):
+		t.Fatal("upstream watch was not canceled")
+	}
+}
+
 func TestHelmCatalog(t *testing.T) {
 	t.Setenv("KI2_CATALOG_DIR", "../../server/catalog")
-	status, list := catalog()
+	t.Setenv("KI2_HELM_OCI_CATALOG", "")
+	t.Setenv("KI2_HELM_METALLB_ENABLED", "false")
+	status, list := catalog(t.Context())
 	if status != 200 || len(list["charts"].([]obj)) < 3 {
 		t.Fatal(status, list)
 	}
-	if _, err := loadChart("../web"); err == nil {
+	if _, err := loadChart(t.Context(), "../web"); err == nil {
 		t.Fatal("path escape")
 	}
 	for _, item := range list["charts"].([]obj) {
 		id := item["id"].(string)
-		c, err := loadChart(id)
+		c, err := loadChart(t.Context(), id)
 		if err != nil {
 			t.Fatal(err)
 		}

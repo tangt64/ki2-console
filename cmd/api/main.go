@@ -69,7 +69,9 @@ func (engine *engine) gateway(base rest.Config, files assets, audit io.Writer) h
 		}
 		ns := strings.TrimSpace(q.Get("namespace"))
 		cfg := base
-		cfg.BearerToken = auth[1]
+		if devEntry == nil || len(cfg.CertData) == 0 && cfg.BearerToken == "" {
+			cfg.BearerToken = auth[1]
+		}
 		client, err := kube(&cfg)
 		if err != nil {
 			reply(w, 502, obj{"error": "upstream"})
@@ -77,7 +79,7 @@ func (engine *engine) gateway(base rest.Config, files assets, audit io.Writer) h
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 24*time.Second)
 		defer cancel()
-		code, data := list(ctx, client, kind, ns)
+		code, data := list(ctx, client, kind, ns, settingsForCluster(cfg.Host).DNSDomain)
 		if code == 400 {
 			ns = ""
 		}
@@ -95,17 +97,18 @@ func portalList() error {
 		Server, Resource, Namespace string
 		CA, Cert, Key               []byte
 		UserID                      int64
+		Groups                      []string
 	}
-	if err := json.NewDecoder(io.LimitReader(os.Stdin, 1<<20)).Decode(&in); err != nil || in.UserID < 1 || len(in.CA) == 0 || len(in.Cert) == 0 || len(in.Key) == 0 {
+	if err := json.NewDecoder(io.LimitReader(os.Stdin, 1<<20)).Decode(&in); err != nil || in.UserID < 1 || !validPortalGroups(in.Groups) || len(in.CA) == 0 || len(in.Cert) == 0 || len(in.Key) == 0 {
 		return errors.New("invalid connection")
 	}
-	c, err := kube(&rest.Config{Host: in.Server, TLSClientConfig: rest.TLSClientConfig{CAData: in.CA, CertData: in.Cert, KeyData: in.Key}, Impersonate: rest.ImpersonationConfig{UserName: fmt.Sprintf("ki2:terminal-lab:%d", in.UserID)}})
+	c, err := kube(&rest.Config{Host: in.Server, TLSClientConfig: rest.TLSClientConfig{CAData: in.CA, CertData: in.Cert, KeyData: in.Key}, Impersonate: rest.ImpersonationConfig{UserName: fmt.Sprintf("ki2:terminal-lab:%d", in.UserID), Groups: in.Groups}})
 	if err != nil {
 		return errors.New("invalid client")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 24*time.Second)
 	defer cancel()
-	status, data := list(ctx, c, in.Resource, in.Namespace)
+	status, data := list(ctx, c, in.Resource, in.Namespace, settingsForCluster(in.Server).DNSDomain)
 	return json.NewEncoder(os.Stdout).Encode([]any{status, data})
 }
 func env(key, def string) string {
@@ -144,7 +147,17 @@ func serve() error {
 	defer stop()
 	engine := newEngine(audit)
 	defer engine.streams.stop()
-	srv := http.Server{Addr: net.JoinHostPort(env("BIND", "127.0.0.1"), env("PORT", "8080")), Handler: engine.gateway(cfg, files, audit), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second}
+	handler := engine.gateway(cfg, files, audit)
+	if dir := os.Getenv("KI2_AUTH_SECRET_DIR"); dir != "" || os.Getenv("KI2_AUTH_BOOTSTRAP_DIR") != "" {
+		page := files["/"]
+		page.data = []byte(strings.Replace(string(page.data), "<body ", "<body data-password-auth=\"true\" ", 1))
+		files["/"] = page
+		handler, err = standaloneLogin(dir, os.Getenv("KI2_AUTH_PUBLIC_ORIGIN"), os.Getenv("KI2_AUTH_TOKEN_FILE"), handler)
+		if err != nil {
+			return err
+		}
+	}
+	srv := http.Server{Addr: net.JoinHostPort(env("BIND", "127.0.0.1"), env("PORT", "8080")), Handler: handler, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second}
 	errCh := make(chan error, 1)
 	go func() { errCh <- srv.ListenAndServe() }()
 	select {
@@ -156,7 +169,30 @@ func serve() error {
 	defer cancel()
 	return srv.Shutdown(drain)
 }
+
+var devEntry func() error
+
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "setup-token" {
+		if err := printSetupToken(); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+	if pvcInspectorCommand(os.Args[1:]) {
+		return
+	}
+
+	if len(os.Args) == 2 && os.Args[1] == "snapshot-job" {
+		if err := runSnapshotJob(); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+	if len(os.Args) == 2 && os.Args[1] == "local-dev" && devEntry != nil {
+		log.Fatal(devEntry())
+	}
+
 	if len(os.Args) == 1 || os.Args[1] == "portal-ops" {
 		if initState() != nil {
 			log.Fatal("shared state initialization failed")

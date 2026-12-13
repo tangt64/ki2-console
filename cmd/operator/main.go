@@ -33,7 +33,28 @@ type reconciler struct {
 	client.Client
 	reader                                        client.Reader
 	ns, image, pull, state, user, release, access string
+	ociAuthSecret                                 string
 	all                                           bool
+	integrationEnv                                []core.EnvVar
+}
+
+func consoleIntegrationEnv() []core.EnvVar {
+	names := []string{"KI2_PROMETHEUS_NAMESPACE", "KI2_PROMETHEUS_SERVICE", "KI2_PROMETHEUS_PORT_NAME", "KI2_GRAFANA_DASHBOARD_URL", "KI2_LOKI_NAMESPACE", "KI2_LOKI_SERVICE", "KI2_ZOT_NAMESPACE", "KI2_ZOT_SERVICE", "KI2_ZOT_PORT", "KI2_HELM_OCI_CATALOG", "KI2_HELM_METALLB_ENABLED", "KI2_FLUX_SOURCE_NAMESPACE", "KI2_FLUX_SOURCE_SERVICE", "KI2_DIAGNOSIS_LLM_URL", "KI2_DIAGNOSIS_LLM_MODEL"}
+	var result []core.EnvVar
+	for _, name := range names {
+		if value := os.Getenv(name); value != "" {
+			result = append(result, core.EnvVar{Name: name, Value: value})
+		}
+	}
+	if secret := os.Getenv("KI2_DIAGNOSIS_LLM_KEY_SECRET"); secret != "" {
+		result = append(result, core.EnvVar{
+			Name: "KI2_DIAGNOSIS_LLM_API_KEY",
+			ValueFrom: &core.EnvVarSource{SecretKeyRef: &core.SecretKeySelector{
+				LocalObjectReference: core.LocalObjectReference{Name: secret}, Key: "api-key",
+			}},
+		})
+	}
+	return result
 }
 
 func cr() *unstructured.Unstructured {
@@ -125,8 +146,15 @@ func (r *reconciler) sync(ctx context.Context, parent *unstructured.Unstructured
 				return 0, err
 			}
 			pod.Containers[0].Image = r.image
+			pod.Containers[0].Env = append(pod.Containers[0].Env, r.integrationEnv...)
 			if r.pull != "" {
 				pod.ImagePullSecrets = []core.LocalObjectReference{{Name: r.pull}}
+			}
+			if r.ociAuthSecret != "" {
+				pod.Volumes = append(pod.Volumes, core.Volume{Name: "helm-oci-auth", VolumeSource: core.VolumeSource{Secret: &core.SecretVolumeSource{SecretName: r.ociAuthSecret, Items: []core.KeyToPath{{Key: ".dockerconfigjson", Path: "config.json"}}}}})
+				c := &pod.Containers[0]
+				c.VolumeMounts = append(c.VolumeMounts, core.VolumeMount{Name: "helm-oci-auth", MountPath: "/helm-oci-auth", ReadOnly: true})
+				c.Env = append(c.Env, core.EnvVar{Name: "KI2_HELM_OCI_AUTH_FILE", Value: "/helm-oci-auth/config.json"})
 			}
 			if r.state != "" {
 				pod.Volumes = append(pod.Volumes, core.Volume{Name: "state", VolumeSource: core.VolumeSource{Secret: &core.SecretVolumeSource{SecretName: r.state, Items: []core.KeyToPath{{Key: "state.json", Path: "state.json"}}}}})
@@ -232,7 +260,7 @@ func run() error {
 	if e != nil {
 		return e
 	}
-	r := &reconciler{Client: mgr.GetClient(), reader: mgr.GetAPIReader(), ns: ns, image: os.Getenv("CONSOLE_IMAGE"), pull: os.Getenv("KI2_PULL_SECRET"), state: os.Getenv("KI2_STATE_SECRET"), user: os.Getenv("KI2_BIND_USER"), release: os.Getenv("KI2_RELEASE"), access: os.Getenv("KI2_ACCESS_NAMESPACE"), all: os.Getenv("KI2_ALL_NAMESPACES") == "true"}
+	r := &reconciler{integrationEnv: consoleIntegrationEnv(), Client: mgr.GetClient(), reader: mgr.GetAPIReader(), ns: ns, image: os.Getenv("CONSOLE_IMAGE"), ociAuthSecret: os.Getenv("KI2_HELM_OCI_AUTH_SECRET"), pull: os.Getenv("KI2_PULL_SECRET"), state: os.Getenv("KI2_STATE_SECRET"), user: os.Getenv("KI2_BIND_USER"), release: os.Getenv("KI2_RELEASE"), access: os.Getenv("KI2_ACCESS_NAMESPACE"), all: os.Getenv("KI2_ALL_NAMESPACES") == "true"}
 	if e = ctrl.NewControllerManagedBy(mgr).For(cr()).Owns(&app.Deployment{}).Owns(&core.Service{}).Complete(r); e != nil {
 		return e
 	}
