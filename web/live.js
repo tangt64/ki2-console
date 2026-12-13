@@ -337,10 +337,31 @@ function resourceRow(x,b,actions){
 const valid=s=>/^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$/.test(s)
 function targetNamespace(){
  if(ns.disabled)return undefined
- const target=ns.value.trim()||prompt('작업할 네임스페이스를 입력하세요.')?.trim()
- if(!target||!valid(target))throw Error('작업할 네임스페이스를 지정하세요.')
- return target
+ const selected=ns.value.trim()
+ if(selected){
+  if(!valid(selected))throw Error('작업할 네임스페이스 이름을 확인하세요.')
+  return selected
+ }
+ const dialog=$('#targetNamespaceDialog'),form=$('#targetNamespaceForm')
+ const field=form.elements.namespace,status=$('#targetNamespaceError')
+ form.reset()
+ status.textContent=''
+ $('#targetNamespaceResource').textContent=kind.selectedOptions[0].text+' 생성'
+ return new Promise(resolve=>{
+  let target=null
+  field.oninput=()=>{status.textContent=''}
+  form.onsubmit=event=>{
+   event.preventDefault()
+   const value=field.value.trim()
+   if(!valid(value)){status.textContent='소문자, 숫자, 하이픈으로 구성된 네임스페이스 이름을 입력하세요.';field.focus();return}
+   target=value
+   dialog.close()
+  }
+  dialog.addEventListener('close',()=>resolve(target),{once:true})
+  dialog.showModal()
+ })
 }
+$('#targetNamespaceCancel').onclick=()=>$('#targetNamespaceDialog').close()
 const known=new Set()
 function remember(values){
  for(const name of values)if(name&&valid(name)&&!known.has(name)){known.add(name);$('#spaces').append(new Option(name,name))}
@@ -1091,9 +1112,10 @@ async function create(){
   if(entry?.kind==='VirtualMachine'&&entry.version.startsWith('kubevirt.io/'))return openVM()
   if(kind.value==='namespaces')return openNamespace(null)
   if(kind.value==='all')return $('#chooseKind').showModal()
-  const namespace=targetNamespace()
+  const g=generation,namespace=await targetNamespace()
+  if(namespace===null||g!==generation)return
   if(goEnabled){
-   const g=generation,b={resource:kind.value,namespace}
+   const b={resource:kind.value,namespace}
    const result=await api({...b,action:'template'})
    if(g===generation)edit({...b,action:'create'},'YAML Studio · '+result.kind+' 생성',result.yaml)
    return
@@ -1987,12 +2009,12 @@ async function manageWorkload(b,action,phase){
   if(!controller.signal.aborted&&workloadDialog.open)status.textContent=error.message
  }
 }
-function chartEdit(chart,name){
+function chartEdit(chart,name,namespaceDefault=ns.value.trim()){
  const form=$('#chartForm')
  form.reset();$('#chartError').textContent=''
  $('#chartTitle').textContent=chart.id+(name?' 업그레이드':' 설치')
  form.elements.release.value=name||chart.id
- form.elements.namespace.value=ns.value.trim()
+ form.elements.namespace.value=namespaceDefault
  form.elements.release.readOnly=form.elements.namespace.readOnly=!!name
  $('#chartDialog').showModal()
  form.onsubmit=e=>{
@@ -2003,6 +2025,34 @@ function chartEdit(chart,name){
   if(ns.value.trim()!==namespace){ns.value=namespace;list.replaceChildren();heading();message('적용 후 릴리스 목록이 갱신됩니다.')}
   edit({namespace,action:name?'upgrade':'install',chart:chart.id,name:release},'Helm · '+release+(name?' 업그레이드 · 기존 값을 교체합니다':' 설치'),chart.values)
  }
+}
+const componentCharts=[
+ {name:'Flux',ids:['flux','flux2'],namespace:'flux-system',description:'GitOps 동기화'},
+ {name:'Tekton',ids:['tekton','tekton-pipelines'],namespace:'tekton-pipelines',description:'CI 파이프라인'},
+ {name:'Gitea',ids:['gitea'],namespace:'gitea',description:'선택 · 클러스터 내부 Git 저장소'},
+ {name:'Zot',ids:['zot'],namespace:'registry',description:'선택 · OCI 레지스트리 (기본 차트는 시험용 임시 저장소)'}
+]
+const componentsDialog=$('#componentsDialog')
+$('#componentsClose').onclick=()=>componentsDialog.close()
+$('#componentsOpen').onclick=()=>{
+ const items=$('#componentsList')
+ items.replaceChildren()
+ for(const component of componentCharts){
+  const chart=charts.find(item=>component.ids.includes(item.id))
+  const row=document.createElement('li')
+  const detail=document.createElement('div'),title=document.createElement('strong'),caption=document.createElement('small')
+  title.textContent=component.name
+  caption.textContent=component.description+' · '+(chart?chart.version:'카탈로그 미등록')
+  detail.append(title,caption)
+  const install=button('설치 검토',()=>{
+   componentsDialog.close()
+   chartEdit(chart,undefined,component.namespace)
+  })
+  install.disabled=!chart
+  row.append(detail,install)
+  items.append(row)
+ }
+ componentsDialog.showModal()
 }
 $('#chartCancel').onclick=()=>$('#chartDialog').close()
 $('#historyClose').onclick=()=>$('#historyDialog').close()
@@ -2060,6 +2110,7 @@ async function refresh(){
     const c=await api({action:'catalog'})
     if(g!==generation)return
     charts=c.charts
+    $('#componentsOpen').disabled=false
     showCharts()
     if(!ns.value.trim())return message('릴리스를 조회하려면 네임스페이스를 선택하세요.')
     const r=await api({action:'releases',namespace:ns.value.trim()})
@@ -3106,7 +3157,9 @@ function chooseAlertChannel(){
  })
 }
 $('#resourceCreate').onclick=run(async()=>{
- const g=generation,b={resource:kind.value,namespace:targetNamespace(),action:'create'}
+ const g=generation,namespace=await targetNamespace()
+ if(namespace===null||g!==generation)return
+ const b={resource:kind.value,namespace,action:'create'}
  const result=await api({...b,action:'template',id:'form'})
  if(g!==generation)return
  if(!result.manifest)return edit(b,'YAML Studio · '+result.kind,result.yaml)
@@ -3674,6 +3727,8 @@ bind('disconnect',()=>{disconnect();$('#streams').hidden=true})
 $('#container').onchange=disconnect
 window.addEventListener('pagehide',disconnect)
 function reset(){
+  for(const dialog of [$('#targetNamespaceDialog'),componentsDialog,$('#chartDialog')])if(dialog.open)dialog.close()
+  $('#componentsOpen').disabled=true
   if(graphicalDialog.open)graphicalDialog.close()
   $('#homeBoard').hidden=!home
   $('#home').classList.toggle('active',home)

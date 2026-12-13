@@ -277,6 +277,15 @@ header .scope-bar :is(#clusterSelect,#ns){min-height:36px;height:36px;font-size:
 .network-address{display:block;overflow-wrap:anywhere;white-space:normal}
 #connectivityBody :is(pre,li){overflow-wrap:anywhere;white-space:pre-wrap}
 #connectivityBody li button{margin-inline-start:8px}
+#componentsList{list-style:none;margin:16px 0;padding:0;display:grid;gap:8px}
+#componentsList li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border:1px solid var(--border,#d7dbe2);border-radius:8px}
+#componentsList small{display:block;margin-top:4px}
+#componentsList button{flex-shrink:0}
+#targetNamespaceDialog,#componentsDialog{width:min(520px,94vw)}
+#targetNamespaceForm{display:grid;gap:12px}
+#targetNamespaceForm input{width:100%}
+#targetNamespaceError{margin:0;color:inherit}
+#targetNamespaceError:empty{display:none}
 </style></head><body data-backend="go">
 <header><button id="toggle" aria-controls="sidebar" aria-expanded="false" aria-label="메뉴 열기">☰</button><div class="brand"><b>KI²</b> Console</div><div class="scope-bar" role="group" aria-label="조회 범위"><label class="cluster-context">클러스터<select id="clusterSelect" aria-label="클러스터 선택" disabled><option>현재 클러스터</option></select></label><span class="scope-divider" aria-hidden="true">/</span><div id="nsLabel"><label for="ns">네임스페이스</label><span class="ns-fields"><input id="ns" type="search" list="spaces" placeholder="전체 네임스페이스" maxlength="63" autocomplete="off" aria-describedby="nsHint"><button id="nsApply" type="button" disabled>적용</button></span></div><input id="nsApplied" type="hidden"><span id="nsHint" hidden>후보를 입력하거나 선택한 후 적용하세요. 빈 값은 전체 네임스페이스입니다.</span><datalist id="spaces"></datalist><button id="all">전체 보기</button></div><small>v0.2.0-beta.1</small><button id="themeToggle" type="button" aria-pressed="false">다크 모드</button><button id="layoutButton" aria-haspopup="dialog">화면 설정</button><button id="audit" class="push">감사 로그</button><button id="accountButton" aria-haspopup="dialog">로그인</button></header>
 <div id="toastStack" aria-live="polite"></div>
@@ -324,6 +333,21 @@ header .scope-bar :is(#clusterSelect,#ns){min-height:36px;height:36px;font-size:
 <p id="finderScope">입력하는 동안 메뉴와 현재 목록을 검색합니다. 클러스터의 다른 자원은 아래 버튼으로 조회하세요.</p><form id="finderForm"><label>메뉴 또는 자원 이름<input id="finderInput" type="search" autocomplete="off" placeholder="예: Pods, checkout"></label>
 <button class="primary" type="submit">클러스터에서 검색</button><button id="closeFinder" type="button">닫기</button></form>
 <p id="finderStatus" role="status"></p><ul id="finderResults" aria-label="검색 결과"></ul></dialog>
+<dialog id="targetNamespaceDialog" aria-labelledby="targetNamespaceTitle" aria-describedby="targetNamespaceHelp">
+<h2 id="targetNamespaceTitle">생성할 네임스페이스</h2>
+<p id="targetNamespaceResource"></p>
+<p id="targetNamespaceHelp">기존 네임스페이스를 선택하거나 이름을 입력하세요. 목록의 조회 범위는 유지됩니다.</p>
+<form id="targetNamespaceForm" novalidate>
+<label>대상 네임스페이스<input name="namespace" list="spaces" required maxlength="63" autocomplete="off" autofocus aria-describedby="targetNamespaceError"></label>
+<p role="alert" id="targetNamespaceError"></p>
+<div class="row"><button type="button" id="targetNamespaceCancel">취소</button><button class="primary push" type="submit">계속</button></div>
+</form></dialog>
+<dialog id="componentsDialog" aria-labelledby="componentsTitle">
+<h2 id="componentsTitle">필수 구성요소 설치</h2>
+<p>대상 네임스페이스를 먼저 준비하세요. 설치 전에 Helm Values와 변경 내용을 확인할 수 있습니다.</p>
+<ul id="componentsList"></ul>
+<div class="row"><button type="button" id="componentsClose" class="push">닫기</button></div>
+</dialog>
 <dialog id="chartDialog" aria-labelledby="chartTitle"><h2 id="chartTitle">차트 설치</h2>
 <form id="chartForm"><label>릴리스 이름<input name="release" required maxlength="53"></label>
 <label>네임스페이스<input name="namespace" list="spaces" required maxlength="63"></label>
@@ -556,7 +580,7 @@ header .scope-bar :is(#clusterSelect,#ns){min-height:36px;height:36px;font-size:
 </form></dialog>
 <dialog id="chooseKind"><strong>생성할 자원 종류</strong><select aria-label="생성할 자원 종류" id="createKind"></select><div class="row"><button id="dismissKind">취소</button><button class="primary push" id="startKind">YAML 작성</button></div></dialog><dialog id="trail"><div class="row"><h2>내 작업 기록</h2><button id="hideAudit" class="push">닫기</button></div><p>현재 세션의 최근 작업을 최대 100건까지 표시합니다.</p><ul id="entries"></ul></dialog>
 <div id="overview" hidden></div><section id="panel"><form id="filters"><label id="kindLabel">자원<select id="kind"></select></label><input type="search" aria-label="자원 검색" aria-describedby="searchScope" id="search" placeholder="자원 종류, 이름, 네임스페이스 검색"><small id="watchState" hidden></small><button class="push" type="submit">↻ 새로고침</button><small id="searchScope">현재 목록에서 검색</small></form>
-<p role="status" id="notice"></p><p id="scopeNote" hidden></p><div id="metrics" hidden></div><div id="charts" hidden><div class="row"><h3>Helm 카탈로그</h3><button id="helmRepositories" hidden>저장소 관리</button><button id="repositoryCatalogOpen" hidden>등록한 저장소에서 차트 찾기</button></div><input id="chartFilter" type="search" aria-label="차트 검색" placeholder="차트 이름·설명 검색"><div class="row" id="catalog"></div><h3>릴리스</h3></div><div class="columns" id="columns"><b>이름</b><b>네임스페이스</b><b>상태 / 정보</b><b>작업</b></div><ul id="items"></ul><div id="blank" hidden></div></section>
+<p role="status" id="notice"></p><p id="scopeNote" hidden></p><div id="metrics" hidden></div><div id="charts" hidden><div class="row"><h3>Helm 카탈로그</h3><button id="componentsOpen" type="button" class="primary" aria-haspopup="dialog" disabled>필수 구성요소 설치</button><button id="helmRepositories" hidden>저장소 관리</button><button id="repositoryCatalogOpen" hidden>등록한 저장소에서 차트 찾기</button></div><input id="chartFilter" type="search" aria-label="차트 검색" placeholder="차트 이름·설명 검색"><div class="row" id="catalog"></div><h3>릴리스</h3></div><div class="columns" id="columns"><b>이름</b><b>네임스페이스</b><b>상태 / 정보</b><b>작업</b></div><ul id="items"></ul><div id="blank" hidden></div></section>
 <section id="editor" hidden><div class="row"><strong id="title"></strong><button id="syntaxEditor" type="button" aria-pressed="false">구문 강조</button><button id="cancel" class="push">닫기</button></div><div class="yamlSource"><div class="yamlGutter" aria-hidden="true"><pre id="yamlLines"></pre></div><textarea spellcheck="false" wrap="off" aria-label="YAML 편집기"></textarea></div><p id="yamlPosition" class="yamlPosition"></p><button id="ssa" hidden>서버 측 적용 비교 (SSA)</button> <button class="primary" id="preview">변경 비교</button></section>
 <section id="streams" hidden><div class="row"><strong id="pod"></strong><select id="container" aria-label="컨테이너"></select><button id="recentLogs" hidden>최근 로그</button><button id="follow">실시간 로그</button><button id="shell">터미널 연결</button><button id="disconnect" class="push">종료</button></div><form id="logSearch" class="row" hidden><label>Loki 최근 로그<input name="text" type="search" maxlength="200" placeholder="검색어 없이 전체 조회"></label><button type="submit">최근 1시간 검색</button></form><p id="streamState" role="status"></p><details id="alertDelivery" hidden><summary>Alertmanager 채널 기록</summary><p>선택한 Pod와 검색 범위에서 관측된 전달 성공, 재시도, 실패 기록입니다.</p><ul></ul></details><pre id="logs" hidden></pre><div id="tty" hidden></div></section>
 <dialog id="runParams"><div class="row"><h2>파이프라인 실행 파라미터</h2><button id="closeRunParams" class="push">닫기</button></div><form id="runParamsForm"><div id="runParamsFields" style="display:grid;gap:12px"></div><p id="runParamsError" role="alert"></p><button class="primary">명세 검토</button></form></dialog>

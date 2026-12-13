@@ -97,6 +97,7 @@ test('첫 조회와 네임스페이스 입력 폼',async t=>{
     const selector=page.getByRole('combobox',{name:'클러스터 선택'})
     assert.deepEqual(await selector.locator('option').allTextContents(),['lab-one','lab-two'])
     assert.equal(await selector.inputValue(),'1')
+    await page.getByText('클러스터 운영',{exact:true}).click()
     await page.getByText('클러스터 관리',{exact:true}).click()
     await page.getByRole('button',{name:'Namespaces',exact:true}).click()
     const ui=page.locator('#namespaceDialog')
