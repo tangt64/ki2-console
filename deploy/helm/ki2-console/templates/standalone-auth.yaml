@@ -19,7 +19,7 @@ metadata:
 ---
 {{- end }}
 {{- $claim := default (printf "%s-auth" $name | trunc 63 | trimSuffix "-") $auth.bootstrap.existingClaim }}
-{{- if and $auth.bootstrap.enabled (not $auth.bootstrap.existingClaim) }}
+{{- if not $auth.bootstrap.existingClaim }}
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -39,9 +39,7 @@ metadata:
   name: {{ $name }}
 spec:
   replicas: 1
-  {{- if $auth.bootstrap.enabled }}
   strategy: {type: Recreate}
-  {{- end }}
   selector:
     matchLabels: {app: {{ $name }}}
   template:
@@ -72,15 +70,44 @@ spec:
             - name: KI2_AUTH_BOOTSTRAP_TTL
               value: {{ $auth.bootstrap.tokenTTL | quote }}
             {{- else }}
+            - {name: KI2_AUTH_DB_DIR, value: /auth-state}
             - {name: KI2_AUTH_SECRET_DIR, value: /auth}
+            {{- end }}
+            {{- if $auth.clusters }}
+            - {name: KI2_CLUSTER_DIR, value: /ki2-clusters}
+            {{- end }}
+            {{- if $auth.postgresSecret }}
+            - {name: KI2_AUTH_POSTGRES_FILE, value: /ki2-postgressecret/url}
+            {{- end }}
+            {{- if $auth.providersSecret }}
+            - {name: KI2_AUTH_PROVIDERS_FILE, value: /ki2-providerssecret/providers.json}
+            {{- end }}
+            {{- if $auth.totpKeySecret }}
+            - {name: KI2_TOTP_KEY_FILE, value: /ki2-totpkeysecret/key}
             {{- end }}
             - name: KI2_AUTH_PUBLIC_ORIGIN
               value: {{ required "auth.publicOrigin is required" $auth.publicOrigin | quote }}
             - {name: KI2_AUTH_TOKEN_FILE, value: /identity/token}
           volumeMounts:
+            {{- if $auth.totpKeySecret }}
+            - {name: ki2-totpkeysecret, mountPath: /ki2-totpkeysecret, readOnly: true}
+            {{- end }}
+            {{- if $auth.providersSecret }}
+            - {name: ki2-providerssecret, mountPath: /ki2-providerssecret, readOnly: true}
+            {{- end }}
+            {{- if $auth.postgresSecret }}
+            - {name: ki2-postgressecret, mountPath: /ki2-postgressecret, readOnly: true}
+            {{- end }}
+            {{- range $key, $secret := $auth.clusters }}
+            {{- if or (eq $key "primary") (not (regexMatch "^[a-z0-9]([a-z0-9-]{0,53}[a-z0-9])?$" $key)) }}
+            {{- fail "invalid additional cluster name" }}
+            {{- end }}
+            - {name: target-{{ $key }}, mountPath: /ki2-clusters/{{ $key }}, readOnly: true}
+            {{- end }}
             {{- if $auth.bootstrap.enabled }}
             - {name: credentials, mountPath: /auth-state}
             {{- else }}
+            - {name: accounts, mountPath: /auth-state}
             - {name: credentials, mountPath: /auth, readOnly: true}
             {{- end }}
             - {name: identity, mountPath: /identity, readOnly: true}
@@ -92,6 +119,38 @@ spec:
             readOnlyRootFilesystem: true
             capabilities: {drop: ["ALL"]}
       volumes:
+        {{- if $auth.totpKeySecret }}
+        - name: ki2-totpkeysecret
+          secret:
+            secretName: {{ $auth.totpKeySecret | quote }}
+            defaultMode: 0440
+        {{- end }}
+        {{- if $auth.providersSecret }}
+        - name: ki2-providerssecret
+          secret:
+            secretName: {{ $auth.providersSecret | quote }}
+            defaultMode: 0440
+        {{- end }}
+        {{- if $auth.postgresSecret }}
+        - name: ki2-postgressecret
+          secret:
+            secretName: {{ $auth.postgresSecret | quote }}
+            defaultMode: 0440
+        {{- end }}
+        {{- range $key, $secret := $auth.clusters }}
+        - name: target-{{ $key }}
+          secret:
+            secretName: {{ required "cluster Secret required" $secret | quote }}
+            defaultMode: 0440
+            items:
+              - {key: server, path: server}
+              - {key: ca.crt, path: ca.crt}
+              - {key: token, path: token}
+        {{- end }}
+        {{- if $auth.existingSecret }}
+        - name: accounts
+          persistentVolumeClaim: {claimName: {{ $claim }}}
+        {{- end }}
         - name: credentials
           {{- if $auth.bootstrap.enabled }}
           persistentVolumeClaim: {claimName: {{ $claim }}}

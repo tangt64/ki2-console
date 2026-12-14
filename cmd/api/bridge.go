@@ -55,7 +55,8 @@ func (e *engine) handle(w http.ResponseWriter, r *http.Request, base rest.Config
 	}
 	ctx, cancel := context.WithTimeout(context.WithValue(r.Context(), sdkKey{}, &base), 210*time.Second)
 	defer cancel()
-	code, data := e.operate(ctx, c, hash(base.Host+"|"+auth[0]), b)
+	_, subject := scopedConfig(r, base)
+	code, data := e.operate(ctx, c, hash(base.Host+"|"+auth[0]+subject), b)
 	if code == statusClientClosedRequest && r.Context().Err() != nil {
 		return
 	}

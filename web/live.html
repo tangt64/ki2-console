@@ -297,13 +297,78 @@ header .scope-bar :is(#clusterSelect,#ns){min-height:36px;height:36px;font-size:
 </style></head><body data-backend="go">
 <header><button id="toggle" aria-controls="sidebar" aria-expanded="false" aria-label="메뉴 열기">☰</button><div class="brand"><b>KI²</b> Console</div><div class="scope-bar" role="group" aria-label="조회 범위"><label class="cluster-context">클러스터<select id="clusterSelect" aria-label="클러스터 선택" disabled><option>현재 클러스터</option></select></label><span class="scope-divider" aria-hidden="true">/</span><div id="nsLabel"><label for="ns">네임스페이스</label><span class="ns-fields"><input id="ns" type="search" list="spaces" placeholder="전체 네임스페이스" maxlength="63" autocomplete="off" aria-describedby="nsHint"><button id="nsApply" type="button" disabled>적용</button></span></div><input id="nsApplied" type="hidden"><span id="nsHint" hidden>후보를 입력하거나 선택한 후 적용하세요. 빈 값은 전체 네임스페이스입니다.</span><datalist id="spaces"></datalist><button id="all">전체 보기</button></div><small>v0.2.0-beta.1</small><button id="themeToggle" type="button" aria-pressed="false">다크 모드</button><button id="layoutButton" aria-haspopup="dialog">화면 설정</button><button id="audit" class="push">감사 로그</button><button id="accountButton" aria-haspopup="dialog">로그인</button></header>
 <div id="toastStack" aria-live="polite"></div>
+<dialog id="localAccess" style="width:min(780px,94vw)">
+<div class="row"><h2>유효 권한 · 세션</h2><button id="accessClose" class="push">닫기</button></div>
+<p id="accessInfo" role="status"></p>
+<details id="factorPanel"><summary>내 계정 · 2단계 인증</summary>
+<form id="factorForm">
+<p id="factorHelp"></p>
+<code style="display:block;user-select:all;overflow-wrap:anywhere" id="factorValue"></code>
+<div class="row" style="flex-wrap:wrap;gap:12px;margin:16px 0">
+<label>현재 비밀번호<input name="password" type="password" autocomplete="current-password" required></label>
+<label>인증 코드<input name="code" autocomplete="one-time-code" maxlength="32"></label>
+<button type="submit" class="primary">설정</button></div></form>
+<p id="factorStatus" role="status"></p>
+<a href="/login" id="factorReturn" hidden>로그인 화면으로 이동</a>
+</details>
+<form id="reviewAccess">
+<div class="row" style="flex-wrap:wrap;gap:14px">
+<label>사용자<select name="name" required></select></label>
+<label>네임스페이스<input name="namespace" placeholder="전체 범위"></label>
+<label>API 그룹<input name="group" placeholder="기본 API는 비움"></label>
+<label>자원<input name="resource" required value="pods"></label>
+<label>작업<select name="verb"><option>list</option><option>get</option><option>watch</option><option>create</option><option>update</option><option>patch</option><option>delete</option></select></label>
+<label>하위 자원<input name="subresource" placeholder="예: log, exec"></label>
+<label>자원 이름<input name="object" placeholder="선택 입력"></label>
+<button type="submit" class="primary">권한 확인</button>
+</div></form>
+<p id="reviewResult" role="status"></p>
+<hr><div class="row"><h3>로그인 세션</h3><button class="push" id="refreshSessions">새로고침</button></div>
+<p>세션을 종료하면 해당 브라우저에서 다시 로그인해야 합니다.</p>
+<div id="sessionList"></div>
+<details id="policyBox" hidden><summary>로그인 정책 · 감사 이력</summary>
+<form id="policyForm">
+<p>비밀번호 정책은 새로 설정하는 로컬 암호에, 세션 만료 시간은 다음 로그인부터 적용됩니다.</p>
+<div class="row" style="gap:14px;flex-wrap:wrap">
+<label>비밀번호 최소 바이트<input type="number" required min="12" max="72" name="MinBytes"></label>
+<label>연속 실패 횟수<input type="number" required min="3" max="20" name="Attempts"></label>
+<label>잠금 시간(분)<input type="number" required min="1" max="1440" name="LockMinutes"></label>
+<label>세션 만료(분)<input type="number" required min="5" max="1440" name="SessionMinutes"></label>
+<button type="submit">정책 저장</button>
+</div></form>
+<p id="policyInfo" role="status"></p>
+<div class="row"><h3>계정 감사 이력 · 최근 100건</h3><button id="policyRefresh" class="push">새로고침</button></div>
+<div id="accountEvents" style="max-height:40vh;overflow:auto"></div></details>
+</dialog>
+<dialog id="localUsers" style="width:min(720px,94vw)">
+<div class="row"><h2>사용자 관리</h2><button class="push" id="newUser">＋ 사용자 생성</button><button id="usersClose">닫기</button></div>
+<p role="status" id="userNotice"></p>
+<form id="userEdit" hidden>
+<h3 id="userAction"></h3>
+<div class="row" style="flex-wrap:wrap;gap:12px">
+<label>표시 이름<input name="display" maxlength="60"></label>
+<label>만료 일시 (비우면 무기한)<input name="expires" type="datetime-local"></label>
+<label>아이디<input name="username" autocomplete="off" required maxlength="63"></label>
+<label>비밀번호<input name="password" type="password" autocomplete="new-password" required placeholder="12~72바이트"></label>
+<button class="primary" type="submit">확인</button><button type="button" id="cancelUser">취소</button>
+</div></form>
+<label>사용자 검색<input id="filterUser" type="search" placeholder="아이디 검색"></label>
+<div id="userRows"></div>
+<hr><div class="row"><h3>그룹 관리</h3><button id="newGroup" class="push">＋ 그룹 생성</button></div>
+<p>RoleBinding의 User 또는 Group에 아래 식별자를 사용하세요. 그룹에 가입하거나 탈퇴하면 다시 로그인해야 합니다.</p>
+<form id="groupEdit" hidden>
+<h4 id="groupAction"></h4>
+<div class="row"><label>그룹 이름<input name="groupName" required maxlength="63" pattern="[a-z][a-z0-9._\-]{2,62}"></label>
+<button type="submit">확인</button><button type="button" id="cancelGroup">취소</button></div></form>
+<div id="groupRows"></div>
+</dialog>
 <dialog id="alertDialog"><div class="row"><h2>알림 센터</h2><button id="clearAlerts" class="push">기록 지우기</button><button id="closeAlerts">닫기</button></div><p>현재 화면의 적용 결과, 오류와 권한 안내를 최근 50건까지 표시합니다.</p><div id="alertList"></div></dialog>
 <dialog id="connectionsDialog"><div class="row"><h2>클러스터 연결</h2><button id="closeConnections" class="push">닫기</button></div>
 <ul id="connectionList"></ul><form id="connectionForm"><label>kubeconfig 파일<input name="config" type="file" required></label><label>표시 이름<input name="displayName" maxlength="80" placeholder="현재 컨텍스트 이름"></label><button class="primary" type="submit">등록 후 열기</button></form><p id="connectionStatus" role="status"></p><p>업로드 파일의 현재 컨텍스트를 사용합니다. 재시작하면 업로드 연결이 초기화됩니다.</p></dialog>
 <dialog id="accountDialog"><div class="row"><h2 id="accountTitle">로그인</h2><button class="push" id="closeAccount">닫기</button></div><p id="accountInfo"></p><button id="signIn" class="primary"></button></dialog>
 <div class="shell"><aside id="sidebar">
 
-<button id="finder" aria-haspopup="dialog">통합 검색　Ctrl K</button><button id="connectionsButton" hidden aria-haspopup="dialog">클러스터 연결</button><button id="alerts" aria-haspopup="dialog">알림 센터 <span id="alertCount" hidden></span></button><button id="home">운영 개요</button><button id="securityOpen" aria-haspopup="dialog">보안 점검</button><button id="diagnose">장애 분석</button><button id="topologyOpen" hidden>자원 토폴로지</button><button id="resources">▦　전체 자원</button><nav id="nav" aria-label="자원 메뉴"></nav><button id="monitor">◴　모니터링</button><button id="discover" hidden>⌕　API 탐색 · CRD</button><button id="studio">〈〉 YAML Studio</button><button id="registry">레지스트리 · Zot</button><button id="helm">▤　Helm 관리</button></aside>
+<button id="finder" aria-haspopup="dialog">통합 검색　Ctrl K</button><button id="localAccessButton" hidden>유효 권한 · 세션</button><button id="localUsersButton" hidden>사용자 관리</button><button id="connectionsButton" hidden aria-haspopup="dialog">클러스터 연결</button><button id="alerts" aria-haspopup="dialog">알림 센터 <span id="alertCount" hidden></span></button><button id="home">운영 개요</button><button id="securityOpen" aria-haspopup="dialog">보안 점검</button><button id="diagnose">장애 분석</button><button id="topologyOpen" hidden>자원 토폴로지</button><button id="resources">▦　전체 자원</button><nav id="nav" aria-label="자원 메뉴"></nav><button id="monitor">◴　모니터링</button><button id="discover" hidden>⌕　API 탐색 · CRD</button><button id="studio">〈〉 YAML Studio</button><button id="registry">레지스트리 · Zot</button><button id="helm">▤　Helm 관리</button></aside>
 <main><section id="homeBoard" aria-labelledby="homeTitle" hidden>
 <div class="row"><h1 id="homeTitle">운영 개요</h1><button id="homeDiagnosis" class="push">장애 분석</button></div><div class="metricGrid" id="homeInventory"></div>
 <div id="homeMap"><h2>자원 지도</h2><div id="homeMapRoutes" aria-label="라우팅 자원 바로가기">

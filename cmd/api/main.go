@@ -38,7 +38,8 @@ func (engine *engine) gateway(base rest.Config, files assets, audit io.Writer) h
 		p := r.URL.Path
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'")
 		if r.Method == "POST" && p == "/api/operations" {
-			engine.handle(w, r, base)
+			scoped, _ := scopedConfig(r, base)
+			engine.handle(w, r, scoped)
 			return
 		}
 		if r.Header.Get("Upgrade") != "" {
@@ -68,7 +69,7 @@ func (engine *engine) gateway(base rest.Config, files assets, audit io.Writer) h
 			return
 		}
 		ns := strings.TrimSpace(q.Get("namespace"))
-		cfg := base
+		cfg, subject := scopedConfig(r, base)
 		if devEntry == nil || len(cfg.CertData) == 0 && cfg.BearerToken == "" {
 			cfg.BearerToken = auth[1]
 		}
@@ -83,7 +84,7 @@ func (engine *engine) gateway(base rest.Config, files assets, audit io.Writer) h
 		if code == 400 {
 			ns = ""
 		}
-		if err = json.NewEncoder(audit).Encode(obj{"time": time.Now().UTC(), "action": "list " + kind, "namespace": ns, "status": code, "subject": fmt.Sprintf("%x", sha256.Sum256([]byte(auth[0])))[:16]}); err != nil {
+		if err = json.NewEncoder(audit).Encode(obj{"time": time.Now().UTC(), "action": "list " + kind, "namespace": ns, "status": code, "subject": fmt.Sprintf("%x", sha256.Sum256([]byte(auth[0]+subject)))[:16]}); err != nil {
 			reply(w, 502, obj{"error": "audit"})
 			return
 		}
@@ -152,7 +153,7 @@ func serve() error {
 		page := files["/"]
 		page.data = []byte(strings.Replace(string(page.data), "<body ", "<body data-password-auth=\"true\" ", 1))
 		files["/"] = page
-		handler, err = standaloneLogin(dir, os.Getenv("KI2_AUTH_PUBLIC_ORIGIN"), os.Getenv("KI2_AUTH_TOKEN_FILE"), handler)
+		handler, err = standaloneLogin(dir, os.Getenv("KI2_AUTH_PUBLIC_ORIGIN"), os.Getenv("KI2_AUTH_TOKEN_FILE"), handler, cfg)
 		if err != nil {
 			return err
 		}

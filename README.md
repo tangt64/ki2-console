@@ -66,3 +66,51 @@ kubectl -n <namespace> exec deployment/<release>-web -- /usr/local/bin/ki2-api s
 ```
 
 로그인 화면의 **관리자 초기 설정**에서 토큰과 새 비밀번호를 입력합니다. 설정이 끝나면 `admin`과 새 비밀번호로 로그인합니다. 설정 상태는 PVC에 저장되며, 사용된 토큰은 상태에서 제거됩니다. Pod 재시작은 토큰을 다시 발급하지 않습니다. 차트가 만든 상태 PVC는 릴리스를 제거해도 보존되며, 기존 PVC는 `auth.bootstrap.existingClaim`으로 연결할 수 있습니다. 해당 볼륨과 Pod exec 권한은 설치 담당자에게만 부여합니다.
+
+## 독립 설치 계정 관리
+
+초기 관리자 또는 기존 Secret 계정으로 로그인한 뒤 **클러스터 운영 → 사용자 관리**에서 계정과 그룹을 등록합니다. 관리자는 콘솔 설정을 관리하며 Kubernetes 작업에는 해당 대상의 서비스 계정 권한을 사용합니다. 일반 계정의 권한은 대상 클러스터의 Kubernetes RBAC에서 결정합니다. 터미널랩 SSO의 사용자·그룹과 별개입니다.
+
+- **클러스터 운영 → 유효 권한 · 세션**에서 현재 대상에 대한 권한 확인, 세션 종료, 인증 앱 등록을 할 수 있습니다. 관리자는 로그인 정책과 최근 감사 이력도 확인할 수 있습니다. 세션은 프로세스 메모리에 저장되므로 PostgreSQL을 선택해도 현재 차트는 단일 복제본입니다.
+- TOTP 등록 시 시간 기반 SHA-1, 6자리, 30초를 사용합니다. 확인 직후 일회용 복구 코드를 별도로 보관하고 다음 코드로 재로그인합니다. 외부 사용자 인증 정책은 외부 공급자에서 관리합니다.
+- 기본 저장소는 SQLite입니다. Secret 방식에도 쓰기 가능한 PVC가 필요합니다. 직접 실행 시 기존 Secret 경로와 별도로 KI2_AUTH_DB_DIR을 설정합니다. DB와 초기 설정 파일, 암호화 키를 함께 백업합니다. 기본 암호화 키는 PVC의 factor.key입니다. 별도 키를 지정할 때는 기존 키를 그대로 이관해야 등록한 인증 앱을 유지할 수 있습니다.
+- 추가 클러스터는 auth.clusters에 이름과 Secret 이름을 매핑합니다. Secret마다 server(HTTPS 원점), ca.crt, token 키가 필요합니다. primary는 기본 클러스터 전용입니다. 외부 토큰 교체와 CA 갱신은 운영자가 관리하며 CA 변경 후에는 콘솔을 재시작합니다.
+
+### 사용자·그룹 권한 연결
+
+사용자 관리 화면에서 복사한 **정확한 사용자와 그룹 식별자**를 대상 클러스터의 서비스 계정이 대행할 수 있도록 합니다. 클러스터 관리자가 코어 API 그룹의 users와 groups에 대해 각각 필요한 resourceNames만 지정하여 impersonate 권한을 부여합니다. 모든 사용자나 그룹을 대행할 수 있는 포괄적인 권한은 피합니다. 그룹을 추가했을 때는 새 그룹 식별자도 반영합니다.
+
+대상 클러스터의 RoleBindings 또는 ClusterRoleBindings 입력 폼에서 로컬 사용자·그룹을 선택해 허용할 역할과 연결합니다. 사용자 이름이 같아도 삭제 후 다시 만든 계정은 다른 식별자를 받습니다. 이전 바인딩은 대상 클러스터에서 정리합니다. 그룹 소속을 변경한 후에는 다시 로그인하고 유효 권한 메뉴에서 각 자원과 작업을 확인합니다.
+
+### 선택형 외부 연동
+
+아래 값은 기존 독립 로그인 설정에 추가합니다. 사용하지 않는 옵션은 비워 둡니다. Secret 값 자체는 Helm values에 넣지 않습니다.
+
+```yaml
+auth:
+  postgresSecret: ki2-database
+  providersSecret: ki2-identity
+  totpKeySecret: ki2-factor-key
+  clusters:
+    lab: ki2-lab-connection
+```
+
+| 옵션 | Secret 키 | 내용 |
+| --- | --- | --- |
+| postgresSecret | url | 전용 PostgreSQL DB 연결 URL. 원격은 sslmode=verify-full 필수. 사설 CA는 같은 Secret에 넣고 sslrootcert=/ki2-postgressecret/ca.crt 지정 |
+| providersSecret | providers.json | 아래 JSON의 OIDC 또는 LDAPS 설정. 사설 CA 파일을 같은 Secret에 넣었다면 CAFile에 /ki2-providerssecret/ca.crt 지정 |
+| totpKeySecret | key | 복호화용 32바이트 원본 키 |
+
+```json
+{
+  "Issuer": "https://identity.example.org",
+  "ClientID": "ki2-console",
+  "ClientSecret": "<OIDC 클라이언트 비밀값>",
+  "LDAPURL": "ldaps://ldap.example.org:636",
+  "LDAPBaseDN": "ou=people,dc=example,dc=org"
+}
+```
+
+OIDC 콜백은 auth.publicOrigin 뒤에 /oidc/callback을 붙여 등록합니다. LDAP는 uid 기반 직접 바인드와 본인 entryUUID 조회가 필요합니다. 외부 계정의 첫 로그인 시 공급자별 고유 식별자로 일반 계정이 등록됩니다. 접근을 중지할 때는 계정을 잠그고 공급자에서도 접근을 회수합니다. 삭제만 하면 다시 로그인할 때 새 계정이 만들어질 수 있습니다.
+
+PostgreSQL은 접속 계정이 전용 DB에 테이블과 인덱스를 만들 수 있어야 합니다. 새 DB를 선택해도 기존 SQLite 계정, 권한 식별자와 인증 앱 정보가 자동 이전되지는 않습니다. 운영 저장소 변경 전 별도 데이터 이관과 복구 검증이 필요합니다.

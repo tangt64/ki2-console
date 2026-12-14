@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
@@ -14,13 +15,22 @@ import (
 
 	"golang.org/x/crypto/bcrypt"
 	"golang.org/x/time/rate"
+	"k8s.io/client-go/rest"
 )
 
-func standaloneLogin(dir, publicOrigin, tokenFile string, next http.Handler) (http.Handler, error) {
+func standaloneLogin(dir, publicOrigin, tokenFile string, next http.Handler, primary ...rest.Config) (http.Handler, error) {
 	endpoint, err := url.Parse(publicOrigin)
 	if err != nil || endpoint.Host == "" || endpoint.User != nil || endpoint.Path != "" || endpoint.RawQuery != "" || endpoint.Fragment != "" || endpoint.ForceQuery ||
 		(endpoint.Scheme != "https" && !(endpoint.Scheme == "http" && endpoint.Hostname() == "127.0.0.1")) {
 		return nil, fmt.Errorf("KI2_AUTH_PUBLIC_ORIGIN must be HTTPS or HTTP loopback")
+	}
+	targets, err := loadTargets(os.Getenv("KI2_CLUSTER_DIR"), tokenFile)
+	if err != nil {
+		return nil, err
+	}
+	providers, err := loadProviders(os.Getenv("KI2_AUTH_PROVIDERS_FILE"), publicOrigin)
+	if err != nil {
+		return nil, err
 	}
 	var setup *adminSetup
 	var user string
@@ -48,13 +58,31 @@ func standaloneLogin(dir, publicOrigin, tokenFile string, next http.Handler) (ht
 			return nil, fmt.Errorf("invalid login Secret bcrypt hash")
 		}
 	}
-	const lifetime = 8 * time.Hour
+	dbDir := os.Getenv("KI2_AUTH_DB_DIR")
+	source := "secret"
+	if setup != nil {
+		source = "bootstrap"
+		dbDir = os.Getenv("KI2_AUTH_BOOTSTRAP_DIR")
+		hash = setup.passwordHash()
+	}
+	if dbDir == "" {
+		return nil, fmt.Errorf("KI2_AUTH_DB_DIR required for standalone Secret login")
+	}
+	accounts, err := openAccounts(dbDir)
+	if err != nil {
+		return nil, err
+	}
+	if err = accounts.seed(user, hash, source); err != nil {
+		accounts.Close()
+		return nil, err
+	}
+
 	name := "ki2-standalone"
 	secure := endpoint.Scheme == "https"
 	if secure {
 		name = "__Host-" + name
 	}
-	sessions := map[string]time.Time{}
+	sessions := map[string]loginSession{}
 	var mu sync.Mutex
 	limiter := rate.NewLimiter(rate.Every(time.Second), 5)
 	console := http.StripPrefix("/console", next)
@@ -69,12 +97,29 @@ func standaloneLogin(dir, publicOrigin, tokenFile string, next http.Handler) (ht
 			reply(w, 403, obj{"error": "origin"})
 			return
 		}
+		sameSite := http.SameSiteStrictMode
+		if r.URL.Path == "/oidc/callback" {
+			sameSite = http.SameSiteLaxMode
+		}
 		cookie := func(value string, age int) {
-			http.SetCookie(w, &http.Cookie{Name: name, Value: value, Path: "/", MaxAge: age, HttpOnly: true, Secure: secure, SameSite: http.SameSiteStrictMode})
+			http.SetCookie(w, &http.Cookie{Name: name, Value: value, Path: "/", MaxAge: age, HttpOnly: true, Secure: secure, SameSite: sameSite})
 		}
 		session := ""
 		if c, e := r.Cookie(name); e == nil {
 			session = c.Value
+		}
+		var external string
+		oidcRequest := r.Method == "GET" && (r.URL.Path == "/oidc/start" || r.URL.Path == "/oidc/callback")
+		if oidcRequest {
+			if !limiter.Allow() {
+				writeLocalLogin(w, 429, "잠시 후 다시 시도하세요.")
+				return
+			}
+			var sent bool
+			external, sent = providers.oidcFlow(w, r)
+			if sent {
+				return
+			}
 		}
 		switch {
 		case r.URL.Path == "/setup" && setup != nil && r.Method == "GET":
@@ -92,17 +137,21 @@ func standaloneLogin(dir, publicOrigin, tokenFile string, next http.Handler) (ht
 			setup.submit(w, r)
 			return
 		case r.Method == "GET" && (r.URL.Path == "/" || r.URL.Path == "/login"):
-			writeLocalLogin(w, 200, "", setup != nil && len(setup.passwordHash()) == 0)
+			writeLocalLogin(w, 200, "", setup != nil && len(setup.passwordHash()) == 0, providers.Issuer != "", providers.LDAPURL != "")
 			return
 		case r.Method == "POST" && r.URL.Path == "/logout":
 			mu.Lock()
-			delete(sessions, session)
+			actor := sessions[session].name
+			endSession(sessions, session)
 			mu.Unlock()
+			if actor != "" {
+				accounts.event(actor, "logout", "")
+			}
 			cookie("", -1)
 			http.Redirect(w, r, "/", 303)
 			return
-		case r.Method == "POST" && r.URL.Path == "/login":
-			if !limiter.Allow() {
+		case oidcRequest || r.Method == "POST" && r.URL.Path == "/login":
+			if !oidcRequest && !limiter.Allow() {
 				writeLocalLogin(w, 429, "잠시 후 다시 로그인하세요.")
 				return
 			}
@@ -111,9 +160,41 @@ func standaloneLogin(dir, publicOrigin, tokenFile string, next http.Handler) (ht
 			if setup != nil {
 				currentHash = setup.passwordHash()
 			}
-			valid := bcrypt.CompareHashAndPassword(currentHash, []byte(r.PostFormValue("password"))) == nil
-			if !valid || r.PostFormValue("username") != user {
-				writeLocalLogin(w, 401, "아이디 또는 비밀번호를 확인하세요.")
+			if setup != nil && len(hash) == 0 {
+				if len(currentHash) == 0 {
+					writeLocalLogin(w, 401, "초기 설정이 필요합니다.")
+					return
+				}
+				if err := accounts.seed(user, currentHash, source); err != nil {
+					reply(w, 503, obj{"error": "계정 저장소 오류"})
+					return
+				}
+			}
+			var a consoleAccount
+			var valid bool
+			directory := r.PostFormValue("provider") == "ldap"
+			if oidcRequest || directory {
+				if directory && !oidcRequest {
+					external, _ = providers.directory(r.PostFormValue("username"), r.PostFormValue("password"))
+				}
+				a, valid = accounts.externalAccount(external)
+			} else {
+				a, valid = accounts.authenticate(r.PostFormValue("username"), r.PostFormValue("password"), currentHash)
+			}
+			otp := strings.TrimSpace(r.PostFormValue("otp"))
+			recovered := false
+			if valid {
+				valid = accounts.checkFactor(a.ID, otp, time.Now().Unix())
+				recovered = valid && len(otp) == 32
+			}
+			policy, policyErr := accounts.policy()
+			if policyErr != nil {
+				writeLocalLogin(w, 503, "정책을 읽을 수 없습니다.")
+				return
+			}
+			lifetime := time.Duration(policy.SessionMinutes) * time.Minute
+			if !accounts.recordAttempt(a, valid, policy, time.Now().Unix()) {
+				writeLocalLogin(w, 401, "아이디, 비밀번호와 인증 코드를 확인하세요.")
 				return
 			}
 			var secret [32]byte
@@ -126,25 +207,36 @@ func standaloneLogin(dir, publicOrigin, tokenFile string, next http.Handler) (ht
 			mu.Lock()
 			for k, v := range sessions {
 				if !v.After(now) {
-					delete(sessions, k)
+					endSession(sessions, k)
 				}
 			}
-			delete(sessions, session)
+			endSession(sessions, session)
 			if len(sessions) >= 128 {
 				mu.Unlock()
 				reply(w, 503, obj{"error": "session limit"})
 				return
 			}
-			sessions[sessionNew] = now.Add(lifetime)
+			life, cancel := context.WithTimeout(context.Background(), lifetime)
+			sessions[sessionNew] = loginSession{recovered, a.ID, now.Add(lifetime), a.Name, a.Version, now, life, cancel}
 			mu.Unlock()
 			cookie(sessionNew, int(lifetime.Seconds()))
 			http.Redirect(w, r, "/console/", 303)
 			return
 		}
 		mu.Lock()
-		authenticated := sessions[session].After(time.Now())
+		active := sessions[session]
 		mu.Unlock()
-		if !authenticated {
+		valid := active.After(time.Now())
+		var principal consoleAccount
+		if valid {
+			a, e := accounts.account(active.name)
+			principal = a
+			valid = e == nil && a.Version == active.version && !a.Disabled && active.id == a.ID
+		}
+		if !valid {
+			mu.Lock()
+			endSession(sessions, session)
+			mu.Unlock()
 			if r.Method == "GET" && r.URL.Path == "/console/" {
 				http.Redirect(w, r, "/login", 303)
 				return
@@ -156,7 +248,52 @@ func standaloneLogin(dir, publicOrigin, tokenFile string, next http.Handler) (ht
 			http.NotFound(w, r)
 			return
 		}
-		token, err := os.ReadFile(tokenFile)
+		r, selectedToken, ok := targets.route(w, r, principal)
+		if !ok {
+			return
+		}
+		ctx, cancelRequest := context.WithCancel(r.Context())
+		stop := context.AfterFunc(active.life, cancelRequest)
+		defer stop()
+		defer cancelRequest()
+		r = r.WithContext(ctx)
+		if r.URL.Path == "/console/factor" {
+			if r.Method == "POST" && !limiter.Allow() {
+				reply(w, 429, obj{"error": "잠시 후 다시 시도하세요."})
+				return
+			}
+			accounts.factorAPI(w, r, principal, hash, active.recovery)
+			return
+		}
+		if r.URL.Path == "/console/policy" {
+			accounts.policyAPI(w, r, principal)
+			return
+		}
+		if r.URL.Path == "/console/sessions" {
+			accounts.sessionAPI(w, r, principal, session, &mu, sessions)
+			return
+		}
+		if r.URL.Path == "/console/access-review" {
+			var cfg rest.Config
+			if len(primary) > 0 {
+				cfg = primary[0]
+			}
+			accounts.reviewAccess(w, r, principal, cfg, selectedToken)
+			return
+		}
+		if r.URL.Path == "/console/accounts" {
+			accounts.manage(w, r, principal)
+			return
+		}
+		if principal.Name != user || !principal.Admin {
+			var err error
+			r, err = accounts.withIdentity(r, principal)
+			if err != nil {
+				reply(w, 503, obj{"error": "사용자 권한 조회 실패"})
+				return
+			}
+		}
+		token, err := os.ReadFile(selectedToken)
 		if err != nil || !bearer.MatchString("Bearer "+strings.TrimSpace(string(token))) {
 			reply(w, 503, obj{"error": "Kubernetes 인증 정보를 읽을 수 없습니다."})
 			return
@@ -173,8 +310,18 @@ func writeLocalLogin(w http.ResponseWriter, status int, message string, pending 
 	if len(pending) > 0 && pending[0] {
 		setupLink = `<p><a href="/setup">관리자 초기 설정</a></p>`
 	}
+	var loginOptions, providerLink string
+	if len(pending) > 1 && pending[1] {
+		providerLink = `<p><a href="/oidc/start">조직 계정으로 로그인 (OIDC)</a></p>`
+	}
+	if len(pending) > 2 && pending[2] {
+		loginOptions = `<label>인증 방식<select name="provider"><option value="local">로컬 계정</option><option value="ldap">LDAP</option></select></label>`
+	}
+	if status != 200 {
+		providerLink = `<p><a href="/login">로그인 방식 다시 선택</a></p>`
+	}
 	w.WriteHeader(status)
 	fmt.Fprintf(w, `<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>KI² Console 로그인</title><style>
 *{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:20px;background:#f3f4f6;color:#222;font:16px system-ui}main{width:min(100%%,400px);padding:24px;border:1px solid #d9d9d9;border-radius:12px;background:#fff}h1{margin:0;font-size:25px}form,label{display:grid;gap:8px}form{gap:14px}input,button{width:100%%;min-height:44px;border:1px solid #bcbcbc;border-radius:6px;padding:8px 12px;font:inherit}button{border-color:#e9b800;background:#ffda35;color:#262015;font-weight:650}p[role=alert]{color:#a32323}p[role=alert]:empty{display:none}
-</style><main><h1>KI² Console 로그인</h1><p>KI² Console 계정으로 로그인하세요.</p><p role="alert">%s</p><form action="/login" method="post"><label>아이디<input name="username" required maxlength="64" autocomplete="username"></label><label>비밀번호<input type="password" name="password" required maxlength="72" autocomplete="current-password"></label><button>로그인</button></form><p><a href="https://www.terminal-lab.kr/?view=magnum">터미널랩 계정으로 로그인</a></p>%s</main></html>`, message, setupLink)
+</style><main><h1>KI² Console 로그인</h1><p>KI² Console 계정으로 로그인하세요.</p><p role="alert">%s</p><form action="/login" method="post">%s<label>아이디<input name="username" required maxlength="64" autocomplete="username"></label><label>비밀번호<input type="password" name="password" required maxlength="72" autocomplete="current-password"></label><label>2단계 인증 사용 시<input type="password" name="otp" maxlength="64" autocomplete="one-time-code" placeholder="인증 앱 코드 또는 복구 코드"></label><button>로그인</button></form>%s<p><a href="https://www.terminal-lab.kr/?view=magnum">터미널랩 계정으로 로그인</a></p>%s</main></html>`, message, loginOptions, providerLink, setupLink)
 }

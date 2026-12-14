@@ -263,6 +263,9 @@ test('Go 독립 서버와 터미널랩 경로가 기본 19종 자원 계약을 �
     expected.push([path,body?.spec.resourceAttributes??null])
     return {status:200,data:body?{status:{allowed:true}}:{items:[item]}}
    },kind,ns)
+   // Go exposes network details in addition to the original listing contract.
+   if(kind==='pods')Object.assign(ref[1].items[0],{addresses:[],hostname:'one'})
+   if(kind==='services')Object.assign(ref[1].items[0],{addresses:[],dns:'one.alpha',serviceType:'Headless',ports:null})
    const response=await fetch(base+'/api/v1/'+kind+'?namespace='+ns,{headers})
    assert.deepEqual([response.status,await response.json()],ref,kind)
    assert.deepEqual(paths.splice(0),expected,kind)
@@ -311,7 +314,7 @@ test('Go 독립 서버와 터미널랩 경로가 기본 19종 자원 계약을 �
  uid='replaced';assert.equal(await run(42),409);uid='current'
  assert.equal(contexts,initial)
  assert.equal(paths.length,0)
- assert.deepEqual(await run(42),[200,{items:[{name:'one',phase:'Running'}],truncated:false}])
+ assert.deepEqual(await run(42),[200,{items:[{name:'one',phase:'Running',addresses:[],hostname:'one'}],truncated:false}])
  assert.equal(paths.length,2)
  inventoryDown=true
  assert.deepEqual(await run(42),[503,{error:'authorization review unavailable'}])

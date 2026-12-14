@@ -2767,6 +2767,25 @@ function rbacFormFields(fields,manifest,readonly){
   const line=document.createElement('div');line.className='pairRow'
   const inputs=new Map()
   const labels=binding?{kind:'대상 종류',name:'대상 이름',namespace:'서비스 계정 네임스페이스'}:{apiGroups:'API 그룹',resources:'자원',verbs:'동작',resourceNames:'자원 이름',nonResourceURLs:'비자원 URL'}
+  if(binding&&passwordMode&&!readonly){
+   const pick=document.createElement('select')
+   pick.setAttribute('aria-label','로컬 사용자 또는 그룹')
+   pick.add(new Option('직접 입력',''))
+   fetch('./accounts',{cache:'no-store'}).then(async res=>{
+    if(!res.ok)return
+    const data=await res.json()
+    for(const [name,subject] of Object.entries(data.subjects))pick.add(new Option('사용자 · '+name,subject))
+    for(const g of data.groups)pick.add(new Option('그룹 · '+g.Name,g.Subject))
+    pick.onchange=()=>{
+     if(!pick.value)return
+     inputs.get('kind').value=pick.value.includes(':group:')?'Group':'User'
+     inputs.get('name').value=pick.value;inputs.get('namespace').value=''
+     inputs.get('kind').dispatchEvent(new Event('change',{bubbles:true}))
+     inputs.get('name').dispatchEvent(new Event('input',{bubbles:true}))
+    }
+    line.prepend(pick)
+   }).catch(()=>{})
+  }
   for(const [field,label] of Object.entries(labels)){
    const wrap=document.createElement('label'),control=document.createElement(binding&&field==='kind'?'select':'input')
    wrap.textContent=label
@@ -4142,7 +4161,7 @@ const navigationAreas=[
  ['리소스','M2 6l8-4 8 4-8 4z M2 6v9l8 4 8-4V6M10 10v9',['resources','studio','discover'],['실행 자원 (Workloads)','네트워크','스토리지','설정 및 Secret','CSI 스냅샷','자동 확장','VPA']],
  ['가상머신 관리','M2 3h16v11H2zM6 18h8m-4-4v4',[],['가상머신','VM 복제','VM 스냅샷·복원','VM 백업']],
  ['배포','M3 16l7-12 7 12zM10 10v10',['helm','registry'],['CI 파이프라인','CI 이벤트','GitOps 배포','GitOps Helm','GitOps 소스']],
- ['클러스터 운영','M2 3h16v6H2zM2 12h16v6H2zM5 6h2M5 15h2',['connectionsButton'],['클러스터 관리','사용자 및 권한']],
+ ['클러스터 운영','M2 3h16v6H2zM2 12h16v6H2zM5 6h2M5 15h2',['connectionsButton','localUsersButton','localAccessButton'],['클러스터 관리','사용자 및 권한']],
 ]
 const navigation=$('#nav')
 const submenus=new Map(Array.from(navigation.children,group=>[group.querySelector('summary').textContent,group]))
@@ -4358,3 +4377,240 @@ topologyForm.onsubmit=event=>{event.preventDefault();void loadTopology()}
 $('#topologyClose').onclick=()=>topologyDialog.close()
 topologyDialog.addEventListener('close',()=>{topologyRequest?.abort();topologyDetailRequest?.abort();clearTimeout(topologyFlowTimer)})
 new ResizeObserver(drawTopology).observe($('#topologyMap'))
+
+if(passwordMode){
+ const open=$('#localUsersButton'),dialog=$('#localUsers'),form=$('#userEdit'),message=$('#userNotice'),rows=$('#userRows'),filter=$('#filterUser')
+ let users=[],groups=[],subjects={},action,target
+ fetch('./targets',{cache:'no-store'}).then(async res=>{
+  if(!res.ok)throw Error()
+  const {current,clusters,admin,username}=await res.json()
+  open.hidden=!admin
+  clusterSelect.replaceChildren(...clusters.map(key=>new Option(key,key)))
+  clusterSelect.value=current;clusterSelect.disabled=clusters.length<2
+  clusterSelect.onchange=()=>location.assign(clusterSelect.value==='primary'?'/console/':'/console/clusters/'+encodeURIComponent(clusterSelect.value)+'/')
+  accountButton.title=username
+  bindAccess(admin,username,current)
+ }).catch(()=>{clusterSelect.title='클러스터 연결 정보를 읽지 못했습니다.'})
+ const labels={profile:'정보 수정',create:'사용자 생성',password:'비밀번호 변경',lock:'계정 잠금',unlock:'잠금 해제',delete:'계정 삭제'}
+ function edit(key,user){
+  action=key;target=user
+  form.reset();form.hidden=false;message.textContent=''
+  $('#userAction').textContent=labels[key]
+  form.elements.username.value=user?.Name||''
+  form.elements.username.readOnly=!!user
+  for(const field of [form.elements.display,form.elements.expires])field.parentElement.hidden=key!=='profile'
+  form.elements.display.value=user?.Display||''
+  if(user?.Expires){
+   const time=new Date(user.Expires*1000)
+   form.elements.expires.value=new Date(time.getTime()-time.getTimezoneOffset()*60000).toISOString().slice(0,16)
+  }
+  const secret=form.elements.password
+  secret.disabled=!['create','password'].includes(key)
+  secret.parentElement.hidden=secret.disabled
+  if(key==='delete')message.textContent='삭제한 계정은 복구할 수 없습니다.'
+  if(!user)form.elements.username.focus()
+  else if(!secret.disabled)secret.focus()
+ }
+ function render(){
+  rows.replaceChildren()
+  for(const u of users.filter(u=>u.Name.includes(filter.value.trim()))){
+   const row=document.createElement('div'),name=document.createElement('strong'),state=document.createElement('span')
+   row.className='row';row.style.cssText='padding:14px 0;border-bottom:1px solid #8884;flex-wrap:wrap;overflow-wrap:anywhere'
+   const external=/^(ldap|oidc):/.test(u.Name)&&!u.Admin
+   name.textContent=u.Display?u.Display+' ('+u.Name+')':u.Name;state.textContent=u.Admin?'관리자 · '+(u.Source==='secret'?'Secret 관리':'초기 계정'):u.Disabled?'잠김':'활성'
+   if(u.Expires)state.textContent+=(u.Expires*1000<=Date.now()?' · 만료됨 ':' · 만료 예정 ')+new Date(u.Expires*1000).toLocaleString()
+   if(external)state.textContent=u.Name.split(':')[0].toUpperCase()+' · '+state.textContent
+   row.append(name,state)
+   if(!u.Admin)row.append(identifier(subjects[u.Name]))
+   for(const key of u.Admin?(u.Source==='secret'?[]:['password']):['profile',...(external?[]:['password']),u.Disabled?'unlock':'lock','delete']){
+    const b=document.createElement('button');b.textContent=labels[key];b.onclick=()=>edit(key,u);row.append(b)
+   }
+   rows.append(row)
+  }
+  if(!rows.childElementCount)rows.textContent='일치하는 사용자가 없습니다.'
+ }
+ async function request(body){
+  const res=await fetch('./accounts',body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{cache:'no-store'})
+  if(res.status===401){location.assign('/login');throw Error('다시 로그인하세요.')}
+  const data=await res.json()
+  if(!res.ok)throw Error(data.error||'계정 요청 실패')
+  return data
+ }
+ function identifier(value){
+  const code=document.createElement('code')
+  code.textContent=value;code.style.cssText='flex-basis:100%;overflow-wrap:anywhere;user-select:all'
+  return code
+ }
+ const groupForm=$('#groupEdit'),groupRows=$('#groupRows')
+ let groupAction,groupTarget
+ function editGroup(key,g){
+  groupAction=key;groupTarget=g
+  groupForm.hidden=false
+  $('#groupAction').textContent={'group-create':'새 그룹','group-delete':'그룹과 구성원 연결을 삭제합니다. Kubernetes 바인딩은 별도로 정리하세요.','group-rename':'그룹 이름 변경'}[key]
+  groupForm.elements.groupName.value=g?.Name||''
+  groupForm.elements.groupName.readOnly=key==='group-delete'
+  groupForm.elements.groupName.focus()
+ }
+ $('#newGroup').onclick=()=>editGroup('group-create')
+ $('#cancelGroup').onclick=()=>groupForm.hidden=true
+ async function updateGroup(payload){
+  try{await request(payload);groupForm.hidden=true;message.textContent='그룹 변경 완료';await reload()}
+  catch(err){message.textContent=err.message;message.scrollIntoView({block:'nearest'})}
+ }
+ groupForm.onsubmit=e=>{
+  e.preventDefault()
+  void updateGroup({action:groupAction,name:groupForm.elements.groupName.value,groupID:groupTarget?.ID})
+ }
+ function renderGroups(){
+  groupRows.replaceChildren()
+  for(const g of groups){
+   const row=document.createElement('div'),title=document.createElement('strong')
+   row.className='row';row.style.cssText='padding:16px 0;gap:10px;flex-wrap:wrap;overflow-wrap:anywhere;border-top:1px solid #8884'
+   title.textContent=g.Name+' · '+g.Members.length+'명';row.append(title)
+   const button=(text,fn)=>{const b=document.createElement('button');b.textContent=text;b.onclick=fn;row.append(b)}
+   button('이름 변경',()=>editGroup('group-rename',g));button('삭제',()=>editGroup('group-delete',g));row.append(identifier(g.Subject))
+   const select=document.createElement('select')
+   select.setAttribute('aria-label',g.Name+'에 추가할 사용자')
+   for(const u of users.filter(u=>!u.Admin)){
+    if(g.Members.includes(u.ID))button(u.Name+' · 제외',()=>updateGroup({action:'leave',id:u.ID,groupID:g.ID}))
+    else select.add(new Option(u.Name,u.ID))
+   }
+   if(select.length){
+    row.append(select);button('구성원 추가',()=>updateGroup({action:'join',id:Number(select.value),groupID:g.ID}))
+   }
+   groupRows.append(row)
+  }
+  if(!groups.length)groupRows.textContent='등록한 그룹이 없습니다.'
+ }
+ async function reload(){({users,groups,subjects}=await request());render();renderGroups()}
+ open.onclick=()=>{dialog.showModal();groupForm.hidden=true;groupRows.replaceChildren();rows.replaceChildren();users=[];filter.value='';message.textContent='';reload().catch(e=>message.textContent=e.message)}
+ filter.oninput=render
+ $('#usersClose').onclick=()=>dialog.close()
+ dialog.onclose=$('#cancelUser').onclick=()=>{form.reset();form.hidden=true}
+ $('#newUser').onclick=()=>edit('create')
+ form.onsubmit=async e=>{
+  e.preventDefault()
+  const button=form.querySelector('[type=submit]')
+  button.disabled=true
+  try{
+   await request({action,name:form.elements.username.value,password:form.elements.password.value,display:form.elements.display.value,expires:Math.floor((form.elements.expires.value?new Date(form.elements.expires.value).getTime():0)/1000),id:target?.ID,version:target?.Version})
+   form.hidden=true;message.textContent=labels[action]+' 완료';filter.value='';await reload()
+  }catch(err){message.textContent=err.message}
+  finally{form.elements.password.value='';button.disabled=false}
+ }
+}
+
+function bindAccess(admin,username,current){
+ const button=$('#localAccessButton'),modal=$('#localAccess'),form=$('#reviewAccess'),info=$('#accessInfo'),result=$('#reviewResult'),list=$('#sessionList')
+ button.hidden=false
+ const call=async(path,payload)=>{
+  const res=await fetch('./'+path,payload?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}:{cache:'no-store'})
+  if(res.status===401){location.assign('/login');throw Error('다시 로그인하세요.')}
+  const data=await res.json()
+  if(!res.ok)throw Error(data.error||'요청 실패')
+  return data
+ }
+ async function refresh(){
+  list.replaceChildren()
+  try{
+   const data=await call('sessions')
+   for(const entry of data.sessions.sort((a,b)=>b.started.localeCompare(a.started))){
+    const row=document.createElement('div'),text=document.createElement('span'),end=document.createElement('button')
+    row.className='row';row.style.cssText='padding:12px 0;gap:10px;flex-wrap:wrap;border-top:1px solid #8884'
+    text.textContent=entry.name+(entry.current?' · 현재 세션':'')+' · 로그인 '+new Date(entry.started).toLocaleString()+' · 만료 '+new Date(entry.expires).toLocaleString()
+    end.className='push';end.textContent='세션 종료'
+    end.onclick=async()=>{
+     end.disabled=true
+     try{await call('sessions',{id:entry.id});if(entry.current)location.assign('/login');else await refresh()}
+     catch(e){info.textContent=e.message;end.disabled=false}
+    }
+    row.append(text,end);list.append(row)
+   }
+  }catch(e){list.textContent=e.message}
+ }
+ button.onclick=async()=>{
+  modal.showModal();form.reset();result.textContent=''
+  info.textContent='클러스터 '+current+' · '+(admin?'전체 사용자':'내 계정')
+  const pick=form.elements.namedItem('name')
+  pick.replaceChildren(new Option(username,username))
+  form.elements.namespace.value=ns.value
+  void refresh()
+  if(admin)try{
+   const data=await call('accounts')
+   for(const u of data.users)if(!u.Disabled&&u.Name!==username)pick.add(new Option(u.Name,u.Name))
+  }catch(e){info.textContent=e.message}
+ }
+ form.oninput=()=>{result.textContent=''}
+ form.onsubmit=async e=>{
+  e.preventDefault()
+  const query=Object.fromEntries(new FormData(form))
+  result.textContent='확인 중…'
+  try{
+   const data=await call('access-review',query)
+   if(JSON.stringify(query)===JSON.stringify(Object.fromEntries(new FormData(form))))result.textContent=[data.allowed?'허용':'거부',current,query.name,query.namespace||'전체 범위',query.verb,query.resource,query.subresource,query.object].filter(Boolean).join(' · ')
+  }catch(err){result.textContent=err.message}
+ }
+ if(admin){
+  const box=$('#policyBox'),policy=$('#policyForm'),events=$('#accountEvents'),status=$('#policyInfo')
+  box.hidden=false
+  const labels={'factor-confirm':'2단계 인증 등록','factor-disable':'2단계 인증 해제','login':'로그인','login-failed':'로그인 실패','login-locked':'연속 실패로 잠금','login-blocked':'로그인 차단',logout:'로그아웃','policy-update':'정책 변경','session-end':'세션 종료',create:'사용자 생성',lock:'계정 잠금',unlock:'계정 잠금 해제',password:'비밀번호 변경',delete:'계정 삭제','group-create':'그룹 생성','group-delete':'그룹 삭제','group-rename':'그룹 이름 변경',join:'그룹 가입',leave:'그룹 제외'}
+  async function loadPolicy(body){
+   try{
+    const data=await call('policy',body)
+    for(const [key,value] of Object.entries(data.policy))policy.elements.namedItem(key).value=value
+    events.replaceChildren()
+    for(const item of data.events){
+     const line=document.createElement('p')
+     line.textContent=[new Date(item.at).toLocaleString(),item.actor,labels[item.action]||item.action,item.target].filter(Boolean).join(' · ')
+     events.append(line)
+    }
+    status.textContent=body?'정책을 저장했습니다.':'최근 10,000건까지 보관합니다.'
+   }catch(err){status.textContent=err.message}
+  }
+  box.ontoggle=()=>{if(box.open)void loadPolicy()}
+  $('#policyRefresh').onclick=()=>loadPolicy()
+  policy.onsubmit=e=>{e.preventDefault();void loadPolicy(Object.fromEntries(Array.from(new FormData(policy),([k,v])=>[k,Number(v)])))}
+  modal.onclose=()=>box.open=false
+ }
+ const panel=$('#factorPanel'),factor=$('#factorForm'),help=$('#factorHelp'),value=$('#factorValue'),state=$('#factorStatus'),back=$('#factorReturn')
+ panel.hidden=!admin&&/^(ldap|oidc):/.test(username)
+ const submit=factor.querySelector('button')
+ let step='',done=false
+ function clearFactor(){
+  factor.reset();value.textContent='';help.textContent='';state.textContent='';step=''
+ }
+ panel.ontoggle=async()=>{
+  if(!panel.open){if(!done)clearFactor();return}
+  if(done)return
+  clearFactor();submit.disabled=true;factor.elements.password.disabled=true
+  try{
+   const data=await call('factor')
+   step=data.enabled?'disable':'start'
+   help.textContent=data.recovered?'복구 코드로 로그인했습니다. 비밀번호로 기존 인증을 해제하고 다시 등록하세요.':data.enabled?'현재 비밀번호와 인증 앱 코드로 해제할 수 있습니다.':'비밀번호를 확인한 후 인증 앱 등록 키를 발급합니다.'
+   factor.elements.code.disabled=!data.enabled||data.recovered
+   factor.elements.code.required=!factor.elements.code.disabled
+   factor.elements.password.disabled=false
+   submit.textContent=data.enabled?'인증 해제':'등록 시작'
+   submit.disabled=false
+  }catch(e){state.textContent=e.message}
+ }
+ factor.onsubmit=async e=>{
+  e.preventDefault();submit.disabled=true
+  try{
+   const data=await call('factor',{action:step,password:factor.elements.password.value,code:factor.elements.code.value.trim()})
+   if(!modal.open||!panel.open){if(data.recovery)location.assign('/login');return}
+   if(data.secret){
+    step='confirm';value.textContent=data.secret
+    help.textContent='인증 앱에 아래 키를 시간 기반(SHA-1, 6자리, 30초)으로 추가하고 10분 안에 코드를 입력하세요.'
+    factor.elements.code.disabled=false;factor.elements.code.required=true;submit.textContent='등록 확인';factor.elements.code.focus()
+   }else{
+    clearFactor();done=true;factor.hidden=true;back.hidden=false
+    state.textContent=data.recovery?'한 번만 표시되는 일회용 복구 코드를 안전하게 보관하세요. 다음 인증 앱 코드로 다시 로그인하세요. 복구 코드 · '+data.recovery:'인증이 해제되었습니다. 다시 로그인하세요.'
+   }
+  }catch(err){state.textContent=err.message}
+  finally{submit.disabled=false}
+ }
+ modal.addEventListener('close',()=>{panel.open=false;clearFactor();if(done)location.assign('/login')})
+ $('#refreshSessions').onclick=refresh
+ $('#accessClose').onclick=()=>{clearFactor();modal.close()}
+}

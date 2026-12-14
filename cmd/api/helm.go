@@ -67,7 +67,7 @@ func (g getter) ToRESTMapper() (meta.RESTMapper, error) {
 }
 func (g getter) ToRawKubeConfigLoader() clientcmd.ClientConfig {
 	c := g.cfg
-	return clientcmd.NewNonInteractiveClientConfig(api.Config{CurrentContext: "ki2", Clusters: map[string]*api.Cluster{"cluster": {Server: c.Host, CertificateAuthorityData: c.CAData}}, AuthInfos: map[string]*api.AuthInfo{"actor": {Token: c.BearerToken, ClientCertificateData: c.CertData, ClientKeyData: c.KeyData, Impersonate: c.Impersonate.UserName}}, Contexts: map[string]*api.Context{"ki2": {Cluster: "cluster", AuthInfo: "actor", Namespace: g.ns}}}, "ki2", &clientcmd.ConfigOverrides{}, nil)
+	return clientcmd.NewNonInteractiveClientConfig(api.Config{CurrentContext: "ki2", Clusters: map[string]*api.Cluster{"cluster": {Server: c.Host, CertificateAuthorityData: c.CAData}}, AuthInfos: map[string]*api.AuthInfo{"actor": {Token: c.BearerToken, ClientCertificateData: c.CertData, ClientKeyData: c.KeyData, Impersonate: c.Impersonate.UserName, ImpersonateGroups: c.Impersonate.Groups}}, Contexts: map[string]*api.Context{"ki2": {Cluster: "cluster", AuthInfo: "actor", Namespace: g.ns}}}, "ki2", &clientcmd.ConfigOverrides{}, nil)
 }
 func sdk(cfg *rest.Config, ns string) (*action.Configuration, error) {
 	if cfg == nil || !origin(cfg.Host) || (ns != "" && !namespaces.MatchString(ns)) {
