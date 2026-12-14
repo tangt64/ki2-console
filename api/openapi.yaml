@@ -27,7 +27,7 @@ paths:
               type: object
               required: [action]
               properties:
-                action: {type: string, enum: [watch, discover, list, template, apply, read, create, update, delete, restart, scale, revisions, rollback, confirm, log, exec, poll, close, catalog, releases, history, install, upgrade, helmRollback, uninstall, monitor, audit, permissions, snapshotschedules, diagnose-pod, topology, topologyflows, servicebackends, pvcpods, pvcbrowse]}
+                action: {type: string, enum: [watch, discover, list, template, apply, read, create, update, delete, restart, scale, revisions, rollback, confirm, log, exec, poll, close, catalog, releases, history, install, upgrade, helmRollback, uninstall, monitor, audit, permissions, snapshotschedules, diagnose-pod, topology, topologyflows, imagesecurity, pipelineplan, servicebackends, pvcpods, pvcbrowse]}
                 namespace: {type: string}
                 resource: {type: string}
                 version: {type: string}

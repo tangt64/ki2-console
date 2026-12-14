@@ -35,9 +35,9 @@ export function devHelm(cluster,request,json){
  if(action==='catalog')return json(200,{charts})
  if(!actions.has(action))return false
  const prefix=cluster+'/'+namespace+'/'
- if(!namespace)return json(400,{error:'네임스페이스를 입력하세요.'})
+ if(!namespace&&action!=='releases')return json(400,{error:'네임스페이스를 입력하세요.'})
  if(action==='releases'){
-  const items=Array.from(releases).filter(([key])=>key.startsWith(prefix)).map(([,history])=>history.at(-1))
+  const items=Array.from(releases).filter(([key])=>key.startsWith(namespace?prefix:cluster+'/')).map(([key,history])=>({...history.at(-1),namespace:key.split('/')[1]}))
   return json(200,{items})
  }
  const key=prefix+name,previous=releases.get(key),latest=previous?.at(-1)

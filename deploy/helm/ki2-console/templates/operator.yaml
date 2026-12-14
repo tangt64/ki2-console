@@ -109,6 +109,14 @@ spec:
               value: {{ .loki.namespace | quote }}
             - name: KI2_LOKI_SERVICE
               value: {{ .loki.service | quote }}
+            {{- with .harbor }}
+            - name: KI2_HARBOR_HOST
+              value: {{ .host | quote }}
+            - name: KI2_HARBOR_PROJECT
+              value: {{ .project | quote }}
+            - name: KI2_HARBOR_AUTH_SECRET
+              value: {{ .existingSecret | quote }}
+            {{- end }}
             - name: KI2_ZOT_NAMESPACE
               value: {{ .zot.namespace | quote }}
             - name: KI2_ZOT_SERVICE

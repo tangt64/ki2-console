@@ -38,6 +38,11 @@ integrations:
   loki:
     namespace: ""
     service: ""
+  harbor:
+    host: ""
+    project: ""
+    # Secret key auth contains username:password for a project-scoped read-only account.
+    existingSecret: ""
   zot:
     namespace: ""
     service: ""

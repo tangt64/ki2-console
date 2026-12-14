@@ -70,7 +70,7 @@ func (g getter) ToRawKubeConfigLoader() clientcmd.ClientConfig {
 	return clientcmd.NewNonInteractiveClientConfig(api.Config{CurrentContext: "ki2", Clusters: map[string]*api.Cluster{"cluster": {Server: c.Host, CertificateAuthorityData: c.CAData}}, AuthInfos: map[string]*api.AuthInfo{"actor": {Token: c.BearerToken, ClientCertificateData: c.CertData, ClientKeyData: c.KeyData, Impersonate: c.Impersonate.UserName}}, Contexts: map[string]*api.Context{"ki2": {Cluster: "cluster", AuthInfo: "actor", Namespace: g.ns}}}, "ki2", &clientcmd.ConfigOverrides{}, nil)
 }
 func sdk(cfg *rest.Config, ns string) (*action.Configuration, error) {
-	if cfg == nil || !origin(cfg.Host) || !namespaces.MatchString(ns) {
+	if cfg == nil || !origin(cfg.Host) || (ns != "" && !namespaces.MatchString(ns)) {
 		return nil, errors.New("invalid target")
 	}
 	c := rest.CopyConfig(cfg)
@@ -348,6 +348,7 @@ func releaseInfo(a *action.Configuration, b input) (int, obj) {
 		rows, err = h.Run(b.Name)
 	} else {
 		l := action.NewList(a)
+		l.AllNamespaces = b.Namespace == ""
 		l.Limit = 1000
 		rows, err = l.Run()
 	}
@@ -364,7 +365,7 @@ func releaseInfo(a *action.Configuration, b input) (int, obj) {
 		if err != nil {
 			return upstream(502)
 		}
-		out = append(out, obj{"name": r.Name(), "revision": r.Version(), "status": r.Status(), "chart": fmt.Sprint(c.Name(), "-", c.MetadataAsMap()["Version"])})
+		out = append(out, obj{"namespace": r.Namespace(), "chartName": c.Name(), "name": r.Name(), "revision": r.Version(), "status": r.Status(), "chart": fmt.Sprint(c.Name(), "-", c.MetadataAsMap()["Version"])})
 	}
 	return 200, obj{"items": out}
 }
@@ -527,7 +528,11 @@ func (e *engine) helm(ctx context.Context, actor string, b input, approved *chan
 	if b.Action == "catalog" {
 		return catalog(ctx)
 	}
-	if !namespaces.MatchString(b.Namespace) || b.Action != "releases" && (!namespaces.MatchString(b.Name) || len(b.Name) > 53) {
+	allReleases := b.Action == "releases" && b.Namespace == ""
+	if !allReleases && !namespaces.MatchString(b.Namespace) {
+		return upstream(400)
+	}
+	if b.Action != "releases" && (!namespaces.MatchString(b.Name) || len(b.Name) > 53) {
 		return upstream(400)
 	}
 	cfg, _ := ctx.Value(sdkKey{}).(*rest.Config)

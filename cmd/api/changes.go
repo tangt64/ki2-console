@@ -300,6 +300,10 @@ func (e *engine) operate(ctx context.Context, c cluster, actor string, b input) 
 	switch b.Action {
 	case "repositorycharts":
 		return c.helmRepositoryCharts(ctx, b)
+	case "pipelineplan":
+		return c.pipelinePlan(ctx, b)
+	case "imagesecurity":
+		return c.imageSecurity(ctx, b)
 	case "registry", "registrytags", "registrydetail":
 		return c.registryInventory(ctx, b)
 	case "secretcreate", "secretrotate", "secretdelete":

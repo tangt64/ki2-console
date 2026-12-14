@@ -286,6 +286,14 @@ header .scope-bar :is(#clusterSelect,#ns){min-height:36px;height:36px;font-size:
 #targetNamespaceForm input{width:100%}
 #targetNamespaceError{margin:0;color:inherit}
 #targetNamespaceError:empty{display:none}
+#catalog{align-items:stretch;grid-auto-rows:1fr}
+#catalog button{grid-template-rows:auto 1fr auto;width:100%;height:100%;min-height:120px;align-items:start}
+#catalog button span.installed{color:#08734e;background:#daf6e8;padding:3px 7px;border-radius:5px;justify-self:start}
+#securityResults details{padding:14px 0;border-bottom:1px solid #9996;overflow-wrap:anywhere}
+#securityResults summary{cursor:pointer;font-weight:600}
+#securityResults small{display:block;margin:6px 0;font-family:monospace;overflow-wrap:anywhere}
+#securityResults p{margin:8px 0}
+#securitySearch{width:min(100%,380px)}
 </style></head><body data-backend="go">
 <header><button id="toggle" aria-controls="sidebar" aria-expanded="false" aria-label="메뉴 열기">☰</button><div class="brand"><b>KI²</b> Console</div><div class="scope-bar" role="group" aria-label="조회 범위"><label class="cluster-context">클러스터<select id="clusterSelect" aria-label="클러스터 선택" disabled><option>현재 클러스터</option></select></label><span class="scope-divider" aria-hidden="true">/</span><div id="nsLabel"><label for="ns">네임스페이스</label><span class="ns-fields"><input id="ns" type="search" list="spaces" placeholder="전체 네임스페이스" maxlength="63" autocomplete="off" aria-describedby="nsHint"><button id="nsApply" type="button" disabled>적용</button></span></div><input id="nsApplied" type="hidden"><span id="nsHint" hidden>후보를 입력하거나 선택한 후 적용하세요. 빈 값은 전체 네임스페이스입니다.</span><datalist id="spaces"></datalist><button id="all">전체 보기</button></div><small>v0.2.0-beta.1</small><button id="themeToggle" type="button" aria-pressed="false">다크 모드</button><button id="layoutButton" aria-haspopup="dialog">화면 설정</button><button id="audit" class="push">감사 로그</button><button id="accountButton" aria-haspopup="dialog">로그인</button></header>
 <div id="toastStack" aria-live="polite"></div>
@@ -295,7 +303,7 @@ header .scope-bar :is(#clusterSelect,#ns){min-height:36px;height:36px;font-size:
 <dialog id="accountDialog"><div class="row"><h2 id="accountTitle">로그인</h2><button class="push" id="closeAccount">닫기</button></div><p id="accountInfo"></p><button id="signIn" class="primary"></button></dialog>
 <div class="shell"><aside id="sidebar">
 
-<button id="finder" aria-haspopup="dialog">통합 검색　Ctrl K</button><button id="connectionsButton" hidden aria-haspopup="dialog">클러스터 연결</button><button id="alerts" aria-haspopup="dialog">알림 센터 <span id="alertCount" hidden></span></button><button id="home">운영 개요</button><button id="diagnose">장애 분석</button><button id="topologyOpen" hidden>자원 토폴로지</button><button id="resources">▦　전체 자원</button><nav id="nav" aria-label="자원 메뉴"></nav><button id="monitor">◴　모니터링</button><button id="discover" hidden>⌕　API 탐색 · CRD</button><button id="studio">〈〉 YAML Studio</button><button id="registry">레지스트리 · Zot</button><button id="helm">▤　Helm 관리</button></aside>
+<button id="finder" aria-haspopup="dialog">통합 검색　Ctrl K</button><button id="connectionsButton" hidden aria-haspopup="dialog">클러스터 연결</button><button id="alerts" aria-haspopup="dialog">알림 센터 <span id="alertCount" hidden></span></button><button id="home">운영 개요</button><button id="securityOpen" aria-haspopup="dialog">보안 점검</button><button id="diagnose">장애 분석</button><button id="topologyOpen" hidden>자원 토폴로지</button><button id="resources">▦　전체 자원</button><nav id="nav" aria-label="자원 메뉴"></nav><button id="monitor">◴　모니터링</button><button id="discover" hidden>⌕　API 탐색 · CRD</button><button id="studio">〈〉 YAML Studio</button><button id="registry">레지스트리 · Zot</button><button id="helm">▤　Helm 관리</button></aside>
 <main><section id="homeBoard" aria-labelledby="homeTitle" hidden>
 <div class="row"><h1 id="homeTitle">운영 개요</h1><button id="homeDiagnosis" class="push">장애 분석</button></div><div class="metricGrid" id="homeInventory"></div>
 <div id="homeMap"><h2>자원 지도</h2><div id="homeMapRoutes" aria-label="라우팅 자원 바로가기">
@@ -342,6 +350,12 @@ header .scope-bar :is(#clusterSelect,#ns){min-height:36px;height:36px;font-size:
 <p role="alert" id="targetNamespaceError"></p>
 <div class="row"><button type="button" id="targetNamespaceCancel">취소</button><button class="primary push" type="submit">계속</button></div>
 </form></dialog>
+<dialog id="securityDialog" aria-labelledby="securityTitle">
+<div class="row"><h2 id="securityTitle">보안 점검 · 이미지 CVE</h2><button class="push" id="securityClose">닫기</button></div>
+<p id="securityStatus" role="status"></p>
+<input id="securitySearch" type="search" aria-label="이미지 또는 Pod 검색" placeholder="이미지 또는 Pod 검색">
+<div id="securityResults"></div>
+</dialog>
 <dialog id="componentsDialog" aria-labelledby="componentsTitle">
 <h2 id="componentsTitle">필수 구성요소 설치</h2>
 <p>대상 네임스페이스를 먼저 준비하세요. 설치 전에 Helm Values와 변경 내용을 확인할 수 있습니다.</p>
@@ -420,6 +434,10 @@ header .scope-bar :is(#clusterSelect,#ns){min-height:36px;height:36px;font-size:
 <dialog id="pipelineDialog" aria-labelledby="pipelineTitle"><h2 id="pipelineTitle">파이프라인 구성</h2>
 <form id="pipelineForm"><div class="vm-fields"><label>파이프라인 이름<input name="pipeline" required maxlength="63" placeholder="build-release"></label>
 <label>네임스페이스<input name="namespace" required list="spaces"></label></div>
+<details id="pipelineAssistant"><summary>로컬 LLM으로 파이프라인 설계</summary>
+<label>어떤 작업을 순서대로 실행할까요?<textarea id="pipelinePrompt" maxlength="1500" style="min-height:6em" placeholder="예: Go 프로젝트의 테스트와 빌드를 두 단계로 구성해 줘. 인증 정보는 입력하지 마세요."></textarea></label>
+<div class="row"><button type="button" id="pipelineGenerate">초안 생성</button><button type="button" id="pipelineAdopt" hidden>현재 단계를 초안으로 교체</button></div>
+<p id="pipelineStatus" role="status"></p><pre id="pipelinePlan" hidden></pre></details>
 <div id="pipelineSteps"></div><button type="button" id="addStep">단계 추가</button><p id="pipelineError" role="alert"></p>
 <div class="row"><button type="submit" class="primary">명세 검토</button><button type="button" id="cancelPipeline">취소</button></div></form></dialog>
 <template id="pipelineStep"><fieldset><legend>실행 단계</legend><div class="vm-fields"><label>단계 이름<input data-field="name" required maxlength="50" placeholder="build"></label><label>컨테이너 이미지<input data-field="image" required placeholder="registry.example/build:v1"></label></div>

@@ -126,6 +126,10 @@ func (c cluster) diagnosePod(ctx context.Context, b input) (int, obj) {
 			{"role": "user", "content": diagnosisPodFacts(pod) + "\n질문: " + question},
 		},
 	}
+	return askModel(ctx, endpoint, payload, 15*time.Second)
+}
+
+func askModel(ctx context.Context, endpoint *url.URL, payload obj, timeout time.Duration) (int, obj) {
 	if os.Getenv("KI2_DIAGNOSIS_LLM_DISABLE_THINKING") == "true" && (endpoint.Hostname() == "127.0.0.1" || endpoint.Hostname() == "::1") {
 		payload["chat_template_kwargs"] = obj{"enable_thinking": false}
 	}
@@ -136,7 +140,7 @@ func (c cluster) diagnosePod(ctx context.Context, b input) (int, obj) {
 	default:
 		return failure(429, "다른 LLM 질의가 진행 중입니다. 잠시 후 다시 시도하세요.")
 	}
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint.String(), bytes.NewReader(body))
 	if err != nil {

@@ -4,19 +4,19 @@ import {isAbsolute} from 'node:path'
 import {createInterface} from 'node:readline'
 import {createHash} from 'node:crypto'
 
-const goActions=new Set(['exec','log','vmconsole','vmvnc','searchlogs','runpods','snapshotschedules','topology','topologyflows','servicebackends','pvcpods','pvcbrowse','secretmetadata','secretcreate','secretrotate','secretdelete','permissions','namespacerules','registry','registrytags','registrydetail','repositorycharts','monitor','diagnose-pod','watch','catalog','releases','history','install','upgrade','helmRollback','uninstall','create','read','update','apply','delete','list','discover','template','audit','restart','scale','rollback','revisions'])
+const goActions=new Set(['exec','log','vmconsole','vmvnc','searchlogs','runpods','snapshotschedules','topology','topologyflows','servicebackends','pvcpods','pvcbrowse','secretmetadata','secretcreate','secretrotate','secretdelete','permissions','namespacerules','registry','registrytags','registrydetail','imagesecurity','pipelineplan','repositorycharts','monitor','diagnose-pod','watch','catalog','releases','history','install','upgrade','helmRollback','uninstall','create','read','update','apply','delete','list','discover','template','audit','restart','scale','rollback','revisions'])
 export function usesGo(body){
  if(body?.action==='poll'||body?.action==='close')return typeof body.id==='string'&&(body.id.startsWith('go-log-')||body.id.startsWith('go-exec-')||body.id.startsWith('go-vmconsole-')||body.id.startsWith('go-vmvnc-'))
  return goActions.has(body?.action)||(body?.action==='confirm'&&String(body.ticket).startsWith('go-'))
 }
 
 const workerSettings=[
- 'PATH','KI2_STATE_FILE','KI2_HELM_DRIVER','KI2_CLUSTER_SETTINGS','KI2_CLUSTER_DOMAIN','KI2_PVC_INSPECTOR_IMAGE',
+ 'PATH','KI2_STATE_FILE','KI2_HARBOR_HOST','KI2_HARBOR_PROJECT','KI2_HARBOR_AUTH_FILE','KI2_HELM_DRIVER','KI2_CLUSTER_SETTINGS','KI2_CLUSTER_DOMAIN','KI2_PVC_INSPECTOR_IMAGE',
  'KI2_PROMETHEUS_NAMESPACE','KI2_PROMETHEUS_SERVICE','KI2_PROMETHEUS_PORT_NAME','KI2_GRAFANA_DASHBOARD_URL',
  'KI2_LOKI_NAMESPACE','KI2_LOKI_SERVICE','KI2_ZOT_NAMESPACE','KI2_ZOT_SERVICE','KI2_ZOT_PORT',
  'KI2_HELM_OCI_CATALOG','KI2_HELM_OCI_AUTH_FILE','KI2_HELM_METALLB_ENABLED',
  'KI2_FLUX_SOURCE_NAMESPACE','KI2_FLUX_SOURCE_SERVICE',
- 'KI2_DIAGNOSIS_LLM_URL','KI2_DIAGNOSIS_LLM_MODEL','KI2_DIAGNOSIS_LLM_API_KEY_FILE',
+ 'KI2_DIAGNOSIS_LLM_DISABLE_THINKING','KI2_DIAGNOSIS_LLM_URL','KI2_DIAGNOSIS_LLM_MODEL','KI2_DIAGNOSIS_LLM_API_KEY_FILE',
 ]
 
 // One private worker per shared adapter. The pipe carries no browser-supplied connection settings.

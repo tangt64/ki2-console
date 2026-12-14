@@ -282,9 +282,9 @@ function heading(){
  $('#page').textContent=helm?'Helm 관리':kind.selectedOptions[0].text
  $('#crumb').textContent=(helm?'릴리스':label)+'  /  '+(ns.disabled?'클러스터 범위':ns.value.trim()||'전체 네임스페이스')
  $('#columns').hidden=helm
- $('#all').hidden=ns.disabled||helm
+ $('#all').hidden=ns.disabled
  $('#kindLabel').hidden=helm
- nsDraft.placeholder=helm?'릴리스 네임스페이스':'전체 네임스페이스'
+ nsDraft.placeholder='전체 네임스페이스'
 }
 function empty(title,desc){
  const strong=document.createElement('strong');strong.textContent=title
@@ -1017,7 +1017,50 @@ function addPipelineStep(initial){
 }
 $('#addStep').onclick=()=>addPipelineStep()
 $('#cancelPipeline').onclick=()=>pipelineDialog.close()
+let pipelineRequest
+function clearPipelinePlan(){
+ pipelineRequest?.abort()
+ $('#pipelinePlan').hidden=true
+ $('#pipelinePlan').textContent=''
+ $('#pipelineAdopt').hidden=true
+ $('#pipelineAdopt').onclick=null
+ $('#pipelineStatus').textContent=''
+ $('#pipelineGenerate').disabled=false
+}
+pipelineDialog.addEventListener('close',clearPipelinePlan)
+$('#pipelinePrompt').oninput=clearPipelinePlan
+pipelineForm.elements.namespace.oninput=clearPipelinePlan
+$('#pipelineGenerate').onclick=async()=>{
+ clearPipelinePlan()
+ const namespace=pipelineForm.elements.namespace.value.trim()
+ const input=$('#pipelinePrompt').value.trim()
+ const status=$('#pipelineStatus')
+ if(!valid(namespace)||!input){status.textContent='네임스페이스와 설계 요청을 입력하세요.';return}
+ pipelineRequest=new AbortController()
+ const {signal}=pipelineRequest
+ $('#pipelineGenerate').disabled=true
+ status.textContent='로컬 모델에서 단계를 설계하고 있습니다…'
+ try{
+  const plan=await api({action:'pipelineplan',namespace,input},signal)
+  if(signal.aborted||!pipelineDialog.open)return
+  const preview=$('#pipelinePlan')
+  preview.textContent=[plan.summary,...plan.steps.map((s,i)=>(i+1)+'. '+s.name+' · '+s.image+'\n'+s.script)].join('\n\n')
+  preview.hidden=false
+  status.textContent='이미지와 명령어를 검토하세요. 초안을 편집기에 적용한 뒤 변경 비교를 진행할 수 있습니다.'
+  $('#pipelineAdopt').hidden=false
+  $('#pipelineAdopt').onclick=()=>{
+   pipelineSteps.replaceChildren()
+   plan.steps.forEach(addPipelineStep)
+   if(!pipelineSource&&!pipelineForm.elements.pipeline.value)pipelineForm.elements.pipeline.value=plan.name
+   clearPipelinePlan()
+   status.textContent='편집기에 적용했습니다. 단계별 수정이 가능합니다.'
+  }
+ }catch(error){if(!signal.aborted)status.textContent=error.message}
+ finally{if(!signal.aborted)$('#pipelineGenerate').disabled=false}
+}
 function openPipeline(source){
+ clearPipelinePlan()
+ $('#pipelineAssistant').open=false
  pipelineSource=source
  pipelineForm.reset();pipelineSteps.replaceChildren()
  const steps=source?.spec.tasks[0].taskSpec.steps
@@ -2041,7 +2084,7 @@ $('#componentsOpen').onclick=()=>{
   const chart=charts.find(item=>component.ids.includes(item.id))
   const row=document.createElement('li')
   const detail=document.createElement('div'),title=document.createElement('strong'),caption=document.createElement('small')
-  title.textContent=component.name
+  title.textContent=component.name+(chart&&installedCharts.has(chart.name)?' · 설치됨':'')
   caption.textContent=component.description+' · '+(chart?chart.version:'카탈로그 미등록')
   detail.append(title,caption)
   const install=button('설치 검토',()=>{
@@ -2076,13 +2119,19 @@ async function helmHistory(b){
  if(!items.length)rows.textContent='릴리스 이력이 없습니다.'
  $('#historyDialog').showModal()
 }
+const installedCharts=new Map()
 function showCharts(){
  const q=$('#chartFilter').value.trim().toLowerCase()
  const cards=charts.filter(c=>[c.id,c.name,c.description,c.version].join(' ').toLowerCase().includes(q))
  $('#catalog').replaceChildren(...cards.map(chart=>{
   const card=button('',()=>chartEdit(chart))
-  for(const [tag,value] of [['strong',chart.id],['small',chart.description],['span',chart.version+(chart.source?' · '+chart.source:'')+' · 설치']]){
-   const text=document.createElement(tag);text.textContent=value;card.append(text)
+  const installed=installedCharts.get(chart.name)
+  if(installed)card.title='설치됨 · '+installed.join(', ')
+  for(const [tag,value] of [['strong',chart.id],['small',chart.description],['span',chart.version+(chart.source?' · '+chart.source:'')+(installed?' · 설치됨':' · 설치')]]){
+
+   const text=document.createElement(tag);text.textContent=value
+   if(tag==='span'&&installed)text.className='installed'
+   card.append(text)
   }
   return card
  }))
@@ -2109,19 +2158,27 @@ async function refresh(){
   if(helm){
     const c=await api({action:'catalog'})
     if(g!==generation)return
+    installedCharts.clear()
     charts=c.charts
     $('#componentsOpen').disabled=false
     showCharts()
-    if(!ns.value.trim())return message('릴리스를 조회하려면 네임스페이스를 선택하세요.')
+
     const r=await api({action:'releases',namespace:ns.value.trim()})
     if(g!==generation)return
+    message(r.items.length+'개 릴리스')
     for(const x of r.items){
-      const b={name:x.name,namespace:ns.value.trim()}
-      const chart=charts.find(c=>x.chart===c.name+'-'+c.version)||charts.filter(c=>x.chart.startsWith(c.name+'-')).sort((a,b)=>b.name.length-a.name.length)[0]
+      const b={name:x.name,namespace:x.namespace||ns.value.trim()}
+      if(!b.namespace)continue
+      const chart=x.chartName?charts.find(c=>c.name===x.chartName):charts.find(c=>x.chart===c.name+'-'+c.version)||charts.filter(c=>x.chart.startsWith(c.name+'-')).sort((a,b)=>b.name.length-a.name.length)[0]
+      if(chart&&x.status==='deployed'&&(!x.chartName||x.chartName===chart.name)){
+       if(!installedCharts.has(chart.name))installedCharts.set(chart.name,[])
+       installedCharts.get(chart.name).push(b.namespace+'/'+x.name)
+      }
       const actions=[button('이력 · 롤백',()=>helmHistory(b))]
-      if(chart)actions.push(button('업그레이드',()=>chartEdit(chart,x.name)))
-      row(x.name+' · '+x.chart+' · '+x.status+' · #'+x.revision,...actions,button('삭제',()=>compare({...b,action:'uninstall'}),'danger'))
+      if(chart)actions.push(button('업그레이드',()=>chartEdit(chart,x.name,b.namespace)))
+      row(b.namespace+' / '+x.name+' · '+x.chart+' · '+x.status+' · #'+x.revision,...actions,button('삭제',()=>compare({...b,action:'uninstall'}),'danger'))
     }
+    showCharts()
     return filter()
   }
   const space=ns.disabled?'':ns.value.trim()
@@ -3877,6 +3934,60 @@ async function diagnose(){
  incident.onchange=()=>presentIncident({...entries[incident.selectedIndex],llm:data?.diagnosisLLM})
  incident.onchange()
 }
+const securityDialog=$('#securityDialog'),securityResults=$('#securityResults')
+let securityRequest
+$('#securityClose').onclick=()=>securityDialog.close()
+securityDialog.onclose=()=>{securityRequest?.abort();securityResults.replaceChildren()}
+$('#securitySearch').oninput=event=>{
+ const query=event.target.value.trim().toLowerCase()
+ for(const row of securityResults.children)row.hidden=!row.textContent.toLowerCase().includes(query)
+}
+function securityLine(parent,tag,value){
+ const line=document.createElement(tag)
+ line.textContent=value
+ parent.append(line)
+ return line
+}
+bind('securityOpen',async()=>{
+ const namespace=ns.value.trim()
+ const scope=namespace||'전체 네임스페이스'
+ const status=$('#securityStatus')
+ securityRequest?.abort()
+ securityRequest=new AbortController()
+ const {signal}=securityRequest
+ securityResults.replaceChildren()
+ $('#securitySearch').value=''
+ status.textContent=scope+' · Pod 조회 중…'
+ securityDialog.showModal()
+ try{
+  const result=await api({action:'imagesecurity',namespace},signal)
+  if(signal.aborted)return
+  const images=Object.entries(result.images).sort(([a],[b])=>a.localeCompare(b))
+  status.textContent=scope+' · 이미지 '+images.length+'개'
+  for(const [key,image] of images){
+   const item=document.createElement('details')
+   securityLine(item,'summary',image.image+' · 컨테이너 '+image.pods.length+'개')
+   securityLine(item,'small',image.digest||'이미지 다이제스트 확인 불가')
+   securityLine(item,'strong','사용 중인 Pod / 컨테이너')
+   for(const pod of image.pods)securityLine(item,'p',pod)
+   const report=document.createElement('div')
+   item.append(report)
+   item.ontoggle=async()=>{
+    if(!item.open||report.childElementCount)return
+    const state=securityLine(report,'p','Harbor 검사 결과 조회 중…')
+    try{
+     const data=await api({action:'imagesecurity',namespace,input:key},signal)
+     if(signal.aborted)return
+     state.textContent=[data.state,data.scanned,data.items?'취약점 '+data.items.length+'건':''].filter(Boolean).join(' · ')
+     for(const entry of data.items||[]){
+      securityLine(report,'p',[entry.severity,entry.id,entry.package,entry.version,'수정 버전 '+(entry.fix||'미제공')].join(' · '))
+     }
+    }catch(error){if(!signal.aborted)state.textContent=error.message}
+   }
+   securityResults.append(item)
+  }
+ }catch(error){if(!signal.aborted)status.textContent=scope+' · '+error.message}
+})
 bind('diagnose',diagnose)
 bind('homeDiagnosis',diagnose)
 $('#closeDiagnosis').onclick=()=>diagnosisDialog.close()
@@ -4027,7 +4138,7 @@ $('#search').onkeydown=event=>{if(event.key==='Enter'&&!event.isComposing)event.
 $('#kind').form.onsubmit=e=>{e.preventDefault();run(refresh)()}
 
 const navigationAreas=[
- ['운영','M2 10h4l3-6 3 12 3-6h3',['alerts','home','diagnose','topologyOpen','monitor',monitorNav],['알림 관리']],
+ ['운영','M2 10h4l3-6 3 12 3-6h3',['alerts','home','securityOpen','diagnose','topologyOpen','monitor',monitorNav],['알림 관리']],
  ['리소스','M2 6l8-4 8 4-8 4z M2 6v9l8 4 8-4V6M10 10v9',['resources','studio','discover'],['실행 자원 (Workloads)','네트워크','스토리지','설정 및 Secret','CSI 스냅샷','자동 확장','VPA']],
  ['가상머신 관리','M2 3h16v11H2zM6 18h8m-4-4v4',[],['가상머신','VM 복제','VM 스냅샷·복원','VM 백업']],
  ['배포','M3 16l7-12 7 12zM10 10v10',['helm','registry'],['CI 파이프라인','CI 이벤트','GitOps 배포','GitOps Helm','GitOps 소스']],
