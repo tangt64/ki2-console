@@ -22,6 +22,7 @@ import (
 )
 
 type input struct {
+	HelmStream                                               bool
 	ID, Container, Input                                     string
 	Chart, Values, Cursor, Continue                          string
 	Action, Resource, Namespace, Name, YAML, Ticket, Version string

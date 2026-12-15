@@ -1,8 +1,9 @@
+import {membership,teamOperation,needsCleanup,cleanupAccess} from './team.mjs'
 import {operationsWorker,usesGo} from './go-operations.mjs'
 import {goList} from './go-list.mjs'
 import {sameOrigin,xterm,noVNCAssets} from '../server/assets.mjs'
 import { mkdirSync, readdirSync, readFileSync, writeFileSync, renameSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { install, imageOK, portalClient } from './helm.mjs'
 import { listResources, resources } from '../server/kube.mjs'
@@ -18,6 +19,7 @@ export function portal({ root, chart, image, find, inspect, context, authorize, 
   deploy = install, client = portalClient, goBinary = process.env.KI2_GO_BINARY, now = Date.now, onReady, existingIds = [],
   pullSecret = '', allNamespaces = false, reconcileBinding = false, resolveGroups }) {
   if (!imageOK(image)) throw Error('KI2_CONSOLE_IMAGE requires a registry digest')
+  const apiClient=readFileSync(new URL('../web/live.html',import.meta.url),'utf8').match(/data-api-client="([a-zA-Z0-9.-]+)"/)?.[1]??'v0.2.0-beta.1'
   const go=goBinary?operationsWorker(goBinary):null
   mkdirSync(root,{recursive:true,mode:0o700})
   const file = id => join(root,String(id)+'.json')
@@ -79,6 +81,24 @@ export function portal({ root, chart, image, find, inspect, context, authorize, 
       for (const name of readdirSync(root)) {
         if (!/^[1-9]\d*\.json$/.test(name)) continue
         const id = Number(name.split('.')[0]), row = read(id)
+        if(needsCleanup(row,now())){
+          try{
+            await lock('capo-cluster:'+id,async()=>{
+              const latest=read(id)
+              if(!needsCleanup(latest,now()))return
+              let call
+              await cleanupAccess(latest,now(),save,async()=>{
+                if(call)return call
+                const record=await find(id)
+                if(!matches(latest,record)||!ready(record))throw Error('Cluster changed')
+                const live=await inspect(record)
+                if(!ready(live)||live.uid!==latest.uid)throw Error('Cluster changed')
+                call=client(await context(record,latest.uid),latest.userId)
+                return call
+              })
+            })
+          }catch{console.warn('KI² 만료 권한 정리 재시도',id)}
+        }
         if (row && !['ready','stopped'].includes(row.state) && !(row.next > now()))
           await lock('capo-cluster:'+id, () => reconcile(id))
       }
@@ -94,25 +114,52 @@ export function portal({ root, chart, image, find, inspect, context, authorize, 
       return {...record, ki2State:row.state, ki2Console:row.state === 'ready' && ready(record)}
     })
   }
-  const handle = (action,file) => async (req,res) => {
+  const handle = (action,assetFile) => async (req,res) => {
     res.set('Cache-Control','private, no-store')
     res.set('Referrer-Policy','no-referrer')
     res.set('X-Content-Type-Options','nosniff')
     res.set('Content-Security-Policy',"default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
     try {
       const id = Number(req.params.id), row = read(id)
-      if (!row || row.state !== 'ready' || row.userId !== Number(req.user.id)) return res.sendStatus(404)
+      const actorId=Number(req.user.id)
+      if (!row || row.state !== 'ready' || !Number.isSafeInteger(actorId)||actorId<1) return res.sendStatus(404)
+      const owner=actorId===row.userId
+      const member=owner?null:membership(row,actorId,now())
+      if(!owner&&!member)return res.sendStatus(404)
+      const stream=member&&action==='ops'&&['exec','log','poll','close','vmconsole','vmvnc'].includes(req.body?.action)
+      const currentMember=()=>membership(read(id)??{},actorId,now())
+      const stillAllowed=()=>{
+        if(owner)return true
+        const current=currentMember()
+        return stream?current?.key===member.key:current?.revision===member.revision
+      }
       const record = await find(id)
       if (!matches(row,record) || !ready(record) || !await authorize(req,record)) return res.sendStatus(403)
       const live = await inspect(record)
       if (!row.uid || row.uid !== live.uid || !ready(live)) return res.sendStatus(409)
+      if(!stillAllowed())return res.sendStatus(403)
       if (action === 'launch') {
         await audit(req,record,'launch',303)
         return res.redirect(303,base.replace(':id',String(id))+'/')
       }
       if(action==='ops'&&!sameOrigin(req))return res.sendStatus(403)
-      let groups=[],membershipRevision
-      if((action==='ops'||action==='list')&&resolveGroups){
+      if(action==='ops'&&req.body?.action==='team'){
+        if(!req.sessionID)return res.sendStatus(401)
+        const [status,data]=await lock('capo-cluster:'+id,async()=>{
+          const latest=read(id)
+          if(!matches(latest,record)||latest.uid!==live.uid||latest.state!=='ready')return [409,{error:'클러스터가 변경됐습니다.'}]
+          return teamOperation(latest,actorId,req.body,now(),save,async()=>client(await context(record,row.uid),actorId))
+        })
+        await audit(req,record,'team.'+String(req.body.op).replace(/[^a-z]/g,'').slice(0,12),status,req.body.namespace)
+        return res.status(status).json(data)
+      }
+      if(member&&!member.active){
+        if(action==='html')return res.type('html').send('<!doctype html><html lang="ko"><meta charset="utf-8"><title>KI² 초대</title><main style="margin:10vh auto;max-width:440px"><h1>KI² Console · 클러스터 '+id+'</h1><p>터미널랩 계정 #'+actorId+'에 대한 초대입니다. 수락 후 소유자가 지정한 권한으로 접속합니다.</p><button>초대 수락</button></main><script src="./web/live.js"></script></html>')
+        if(action==='js')return res.type('js').send(`document.querySelector('button').onclick=async function(){this.disabled=true;try{const r=await fetch('./api/operations',{method:'POST',headers:{'Content-Type':'application/json','X-KI2-Action':'1','X-KI2-Client':${JSON.stringify(apiClient)}},body:JSON.stringify({action:'team',op:'accept'})});if(r.ok)return location.reload()}catch{}this.textContent='초대를 확인할 수 없습니다. 다시 열어 주세요.'}`)
+        return res.sendStatus(403)
+      }
+      let groups=member?.groups||[],membershipRevision=member?.revision
+      if((action==='ops'||action==='list')&&owner&&resolveGroups){
         const membership=await resolveGroups(req.user,record)
         const ids=membership?.ids
         membershipRevision=membership?.revision
@@ -121,8 +168,19 @@ export function portal({ root, chart, image, find, inspect, context, authorize, 
         groups=[...new Set(ids)].sort().map(id=>'ki2:terminal-lab:group:'+id)
       }
       if (action === 'ops') {
-        const sessionScope=[id,row.uid,row.userId,req.sessionID]
-        if(membershipRevision!==undefined)sessionScope.push(membershipRevision,...groups)
+        const sessionScope=[id,row.uid,actorId,req.sessionID]
+        // A duration edit or another member's changes must not rotate a live stream's identity.
+        if(stream)sessionScope.push(member.key)
+        else if(membershipRevision!==undefined)sessionScope.push(membershipRevision,...groups)
+        const ns=req.body?.namespace
+        const lease=stream&&['log','exec','vmconsole','vmvnc'].includes(req.body.action)
+          ?{path:resolve(file(id)),uid:row.uid,key:member.key,epoch:Object.hasOwn(member.epochs??{},ns)?member.epochs[ns]:''}:undefined
+        const refreshLease=lease?()=>{
+          const current=currentMember()
+          if(!current||current.key!==lease.key||!current.active)return false
+          const epoch=Object.hasOwn(current.epochs??{},ns)?current.epochs[ns]:''
+          return epoch===lease.epoch?(current.accessUntil??Infinity):false
+        }:undefined
         const actor=JSON.stringify(sessionScope)
         if(go){
           if(!req.sessionID)return res.sendStatus(401)
@@ -133,16 +191,33 @@ export function portal({ root, chart, image, find, inspect, context, authorize, 
             return res.status(400).json({error:'지원하지 않는 작업입니다.'})
           }
           const conn=await context(record,row.uid)
-          const [status,data]=await go.run(conn,row.userId,actor,req.body,groups)
+          if(!stillAllowed())return res.sendStatus(403)
+          const stream=req.body.action==='confirm'&&req.body.helmstream===true
+          const frame=(status,data)=>{
+            if(res.destroyed||res.writableEnded)return
+            if(!res.headersSent)res.set({'Content-Type':'application/x-ndjson','Cache-Control':'no-store','X-Accel-Buffering':'no'})
+            res.write(JSON.stringify([status,data])+'\n')
+            res.flush?.()
+          }
+          const onLog=stream?log=>{if(stillAllowed())frame(102,{log})}:undefined
+          const [status,data]=await go.run(conn,actorId,actor,req.body,groups,member?.accessUntil,lease,onLog)
           if(req.body.action!=='poll'||status!==200)await audit(req,record,req.body.action,status,req.body.namespace)
+          if(stream){
+            if(stillAllowed())frame(status,data)
+            else frame(403,{error:'접근 권한이 만료되었습니다.'})
+            return res.end()
+          }
+          if(!stillAllowed())return res.sendStatus(403)
           return res.status(status).json(data)
         }
         const local=['poll','close','audit','catalog'].includes(req.body?.action)
         const conn=local?null:await context(record,row.uid)
-        const transport={...conn,headers:{'Impersonate-User':'ki2:terminal-lab:'+row.userId,...(groups.length?{'Impersonate-Group':groups}:{})}}
+        if(!stillAllowed())return res.sendStatus(403)
+        const transport={...conn,headers:{'Impersonate-User':'ki2:terminal-lab:'+actorId,...(groups.length?{'Impersonate-Group':groups}:{})}}
         const {operate}=await import('../server/operations.mjs')
-        const [status,data]=await operate({actor,transport,call:local?null:client(conn,row.userId,groups),
+        const [status,data]=await operate({actor,transport,accessUntil:member?.accessUntil,refreshLease,call:local?null:client(conn,actorId,groups),
           audit:e=>audit(req,record,e.action,e.status,e.namespace,e)},req.body)
+        if(!stillAllowed())return res.sendStatus(403)
         return res.status(status).json(data)
       }
       if(action==='css'||action==='xterm')return res.type(action==='css'?'css':'js').send(xterm(action==='css'))
@@ -150,17 +225,19 @@ export function portal({ root, chart, image, find, inspect, context, authorize, 
         const kind = req.params.resource
         if (!Object.hasOwn(resources,kind)) return res.sendStatus(404)
         const conn = await context(record,row.uid)
+        if(!stillAllowed())return res.sendStatus(403)
         const [status,data] = goBinary
-          ? await goList(goBinary,conn,row.userId,kind,req.query.namespace,groups)
-          : await listResources(client(conn,row.userId,groups),kind,req.query.namespace)
+          ? await goList(goBinary,conn,actorId,kind,req.query.namespace,groups)
+          : await listResources(client(conn,actorId,groups),kind,req.query.namespace)
         await audit(req,record,'list.'+kind,status,status === 400 ? null : req.query.namespace)
+        if(!stillAllowed())return res.sendStatus(403)
         return res.status(status).json(data)
       }
-      if(action==='vnc-asset')return res.type('js').send(readFileSync(file))
+      if(action==='vnc-asset')return res.type('js').send(readFileSync(assetFile))
       const asset = ({'yaml-js':'yaml-editor.js','yaml-css':'yaml-editor.css',html:'live.html'})[action] ?? 'live.js'
       if(!go&&action==='html')return res.type('html').send(readFileSync(new URL('../web/live.html',import.meta.url),'utf8').replace(' data-backend="go"',''))
       return res.type(asset.split('.')[1]).send(readFileSync(new URL('../web/'+asset,import.meta.url)))
-    } catch { return res.sendStatus(503) }
+    } catch { if(res.headersSent)return res.end();return res.sendStatus(503) }
   }
   function register(app,auth,legacy) {
     app.post(base+'/install',auth,async(req,res)=>{

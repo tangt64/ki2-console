@@ -74,6 +74,22 @@ $('#themeToggle').onclick=()=>{
 }
 const clusterSelect=$('#clusterSelect')
 const portalPath=location.pathname.match(/^\/api\/magnum\/clusters\/([1-9]\d*)\/ki2\/?$/)
+// The selector can already show the destination while requests still use this document's URL.
+let noticeClusterId=portalPath?.[1]||clusterSelect.value
+let noticeClusterName=portalPath?'클러스터 '+noticeClusterId:clusterSelect.selectedOptions[0]?.textContent||'현재 클러스터'
+let leavingCluster=false
+function switchCluster(url){
+ leavingCluster=true
+ location.assign(url)
+}
+window.addEventListener('pagehide',()=>{leavingCluster=true})
+window.addEventListener('pageshow',event=>{
+ if(event.persisted){leavingCluster=false;clusterSelect.value=noticeClusterId}
+})
+function noticeScope(entry){
+ const i=entry.scope.indexOf(' / ')
+ return i<0?entry.scope:noticeClusterName+entry.scope.slice(i)
+}
 async function loadClusterChoices(){
   if(!portalPath)return
   const current=portalPath[1]
@@ -85,11 +101,13 @@ async function loadClusterChoices(){
     const allowed=new Map(clusters.filter(c=>c.ki2Console===true && /^[1-9]\d*$/.test(String(c.id))).map(c=>[String(c.id),c.name||('클러스터 '+c.id)]))
     if(!allowed.has(current))return
     clusterSelect.replaceChildren(...Array.from(allowed,([id,name])=>new Option(name,id)))
+    noticeClusterName=allowed.get(current)
+    renderAlerts()
     clusterSelect.value=current
     clusterSelect.disabled=false
     clusterSelect.onchange=()=>{
       const id=clusterSelect.value
-      if(id!==current&&allowed.has(id))location.assign('/api/magnum/clusters/'+id+'/ki2/')
+      if(id!==current&&allowed.has(id))switchCluster('/api/magnum/clusters/'+id+'/ki2/')
     }
   }catch{clusterSelect.title='클러스터 목록을 조회할 수 없습니다.'}
 }
@@ -102,7 +120,7 @@ for(const name of names){
  $('#createKind').add(new Option(name,name.toLowerCase()))
 }
 let helm=false, draft, ticket, secretConfirmation, connection, term, generation=0, charts=[], activePod
-const notices=[],stack=$('#toastStack'),inbox=$('#alertDialog'),account=$('#accountDialog')
+const notices=[],stack=$('#toastStack'),inbox=$('#noticeDrawer'),account=$('#accountDialog')
 const sampleMode=$('.brand').textContent.includes('· DEV')&&!$('.brand').textContent.includes('실연결')
 const passwordMode=document.body.dataset.passwordAuth==='true'
 const localMode=$('.brand').textContent.includes('실연결')
@@ -182,27 +200,95 @@ function openAccount(){
 accountButton.textContent=sampleMode?'로그인':(localMode||passwordMode)?'접속 정보':portalPath?'SSO 계정':'로그인'
 accountButton.onclick=openAccount
 $('#closeAccount').onclick=()=>account.close()
+const topologyPage=$('#topologyPage'),diagnosisPage=$('#diagnosisPage'),securityPage=$('#securityPage'),bell=$('#noticeBell'),noticePage=$('#noticePage'),noticeMain=$('main')
+const alertOffset=()=>document.documentElement.style.setProperty('--notice-top',Math.ceil($('header').getBoundingClientRect().height)+'px')
+new ResizeObserver(alertOffset).observe($('header'))
+let noticeQueue=Promise.resolve()
+function syncNotices(command){
+ if(sampleMode||document.body.dataset.backend!=='go'){
+  $('#noticeStorage').textContent='미리보기에서는 이 탭에만 알림이 표시됩니다.'
+  return
+ }
+ const input=JSON.stringify(command)
+ noticeQueue=noticeQueue.then(async()=>{
+  const result=await api({action:'notifications',input},undefined,{silentProbe:true})
+  if(command.op==='list'){
+   const seen=new Set(notices.map(n=>n.id))
+   for(const entry of result.items)if(!seen.has(entry.id))notices.push(entry)
+   notices.sort((a,b)=>b.time-a.time)
+   notices.length=Math.min(notices.length,50)
+   renderAlerts()
+  }
+ }).catch(()=>{
+  $('#noticeStorage').textContent='알림 이력을 동기화하지 못했습니다. 새로고침 후 다시 확인하세요.'
+  $('#noticeStorageWarning').hidden=false
+ })
+}
+function closeDrawer(){
+ inbox.hidden=true
+ bell.setAttribute('aria-expanded','false')
+}
 function showNotice(entry,toast){
  const card=document.createElement('article'),body=document.createElement('div'),meta=document.createElement('small')
- if(entry.success)card.classList.add('success')
- body.textContent=entry.title+(entry.count>1?' × '+entry.count:'')
- meta.textContent=entry.scope+' · '+new Date(entry.time).toLocaleTimeString('ko-KR')
+ card.dataset.type=entry.type
+ card.classList.toggle('success',!!entry.success)
+ card.classList.toggle('unread',!entry.read)
+ const label=document.createElement('strong')
+ label.textContent=entry.type+(entry.count>1?' × '+entry.count:'')
+ body.append(label,document.createTextNode(entry.title))
+ meta.textContent=noticeScope(entry)+' · '+new Date(entry.time).toLocaleString('ko-KR')
  body.append(meta);card.append(body)
- if(entry.code===401)card.append(button('로그인',()=>{inbox.close();openAccount()}))
+ if(entry.code===401)card.append(button('로그인',()=>{closeDrawer();openAccount()}))
  if(toast){
   const close=button('×',()=>card.remove());close.setAttribute('aria-label','알림 닫기');card.append(close)
   stack.prepend(card);if(stack.childElementCount>3)stack.lastElementChild.remove()
   setTimeout(()=>card.remove(),6500)
- }else $('#alertList').append(card)
+ }else{
+  const mark=button(entry.read?'읽지 않음으로':'읽음 처리',()=>{
+   entry.read=!entry.read
+   syncNotices({op:'read',ids:[entry.id],read:entry.read})
+   entry.card?.remove()
+   renderAlerts()
+  })
+  const actions=document.createElement('div')
+  actions.className='row noticeLinks'
+  if(entry.resource&&Array.from(kind.options).some(o=>o.value===entry.resource)&&(!entry.space||valid(entry.space))){
+   actions.append(button('자원 목록',()=>{
+    closeDrawer();exitNoticePage()
+    ns.value=entry.space||'';kind.value=entry.resource;mode(false)
+    return refresh()
+   }))
+   if(entry.resource==='pods'&&entry.code!==403&&entry.code!==401)actions.append(button('장애 분석',()=>{
+    closeDrawer();exitNoticePage()
+    ns.value=entry.space||'';kind.value='pods';mode(false)
+    return refresh().then(diagnose)
+   }))
+  }
+  actions.append(mark);card.append(actions)
+ }
  return card
 }
 function renderAlerts(){
- $('#alertList').replaceChildren()
- if(!notices.length)$('#alertList').textContent='받은 알림이 없습니다.'
- for(const entry of notices)showNotice(entry,false)
+ const unread=notices.filter(n=>!n.read).length
+ $('#alertCount').hidden=!unread
+ $('#alertCount').textContent=unread
+ bell.setAttribute('aria-label','알림 · 읽지 않음 '+unread+'건')
+ $('#drawerCount').textContent='읽지 않음 '+unread+'건'
+ $('#drawerRead').disabled=$('#pageRead').disabled=!unread
+ $('#clearAlerts').disabled=!notices.length
+ const fill=(target,entries)=>{
+  target.replaceChildren(...entries.map(n=>showNotice(n,false)))
+  if(!entries.length)target.textContent=notices.length?'조건에 맞는 알림이 없습니다.':'받은 알림이 없습니다.'
+ }
+ if(!inbox.hidden)fill($('#drawerList'),notices.slice(0,10))
+ if(noticePage.hidden)return
+ const q=$('#noticeQuery').value.trim().toLowerCase(),type=$('#noticeType').value
+ const matches=notices.filter(n=>(!$('#onlyUnread').checked||!n.read)&&(!type||n.type===type)&&[n.title,noticeScope(n),n.type].join(' ').toLowerCase().includes(q))
+ $('#noticeSummary').textContent='검색 결과 '+matches.length+'건 · 전체 '+notices.length+'건 · 읽지 않음 '+unread+'건'
+ fill($('#alertList'),matches)
 }
 function queryScope(target,space){
- const cluster=clusterSelect.selectedOptions[0]?.textContent||'현재 클러스터'
+ const cluster=noticeClusterName
  const range=space||(globalKinds.has(target)?'클러스터 범위':'전체 네임스페이스')
  return {cluster,range}
 }
@@ -211,24 +297,174 @@ function queryDenied(target,space){
  return '조회 권한이 없습니다. 클러스터 '+cluster+' · 조회 범위 '+range
 }
 function reportError(code,target,space=ns.value.trim()){
+ if(!code&&leavingCluster)return
  const title=({401:'세션이 만료됐습니다. 다시 로그인하세요.',403:'권한이 없습니다.',409:'자원이 변경됐습니다. 다시 조회하세요.',503:'서비스가 일시적으로 응답하지 않습니다.',504:'응답 시간이 초과됐습니다.'})[code]||'요청을 처리하지 못했습니다.'+(code?' (HTTP '+code+')':'')
  const {cluster,range}=queryScope(target,space)
  const scope=[cluster,range,target].filter(Boolean).join(' / ')
- const key=[portalPath?.[1]||clusterSelect.value,range,target].join('|')
+ const key=[noticeClusterId,range,target].join('|')
  const now=Date.now(),prev=notices.find(n=>n.key===key&&n.code===code&&now-n.time<8000)
- if(prev){prev.card.remove();notices.splice(notices.indexOf(prev),1)}
- const item={title,scope,key,code,time:now,count:(prev?.count||0)+1}
+ if(prev){prev.card?.remove();notices.splice(notices.indexOf(prev),1)}
+ const item={id:prev?.id,title,scope,key,code,resource:target,space,time:now,count:(prev?.count||0)+1}
  storeNotice(item)
 }
 function storeNotice(item){
+ if(item.success||item.type==='정보')item.scope=[noticeClusterName,item.scope].filter(Boolean).join(' / ')
+ item.type=item.success?'성공':item.code===403?'권한':item.code===409?'경고':item.type||'오류'
+ item.read=false
+ item.id??=crypto.randomUUID?.()??Array.from(crypto.getRandomValues(new Uint8Array(18)),v=>v.toString(16).padStart(2,'0')).join('')
+ syncNotices({op:'add',item})
  notices.unshift(item);notices.length=Math.min(50,notices.length)
- item.card=showNotice(item,true)
- if(inbox.open)renderAlerts()
- else{$('#alertCount').hidden=false;$('#alertCount').textContent=notices.length}
+ if(inbox.hidden&&noticePage.hidden)item.card=showNotice(item,true)
+ renderAlerts()
 }
-$('#alerts').onclick=()=>{collapse();renderAlerts();$('#alertCount').hidden=true;stack.replaceChildren();inbox.showModal()}
-$('#closeAlerts').onclick=()=>inbox.close()
-$('#clearAlerts').onclick=()=>{notices.length=0;stack.replaceChildren();renderAlerts()}
+bell.onclick=()=>{
+ hideTasks()
+ if(!inbox.hidden){closeDrawer();return}
+ collapse();stack.replaceChildren();inbox.hidden=false
+ bell.setAttribute('aria-expanded','true');renderAlerts()
+ $('#closeAlerts').focus()
+}
+$('#closeAlerts').onclick=()=>{closeDrawer();bell.focus()}
+document.addEventListener('keydown',e=>{
+ if(e.key==='Escape'&&!inbox.hidden){closeDrawer();bell.focus()}
+})
+document.addEventListener('pointerdown',e=>{
+ if(!inbox.hidden&&!inbox.contains(e.target)&&!bell.contains(e.target))closeDrawer()
+})
+const taskPage=$('#taskPage'),taskDrawer=$('#taskDrawer'),taskPanel=$('#taskPanel')
+const taskLabels={running:'진행 중',done:'완료',failed:'실패',stopped:'중단',interrupted:'릴리스 확인 필요'}
+let lastTaskState='',selectedTask='',taskTimer,taskVersion=0,taskSignature='',taskAvailable=false
+const taskAPI=cmd=>api({action:'helmtasks',input:JSON.stringify(cmd)},undefined,{silentProbe:true})
+function hideTasks(){
+ taskDrawer.hidden=true
+ $('#taskBell').setAttribute('aria-expanded','false')
+}
+function openTasks(full){
+ collapse();closeDrawer();hideTasks()
+ if(full){
+  exitNoticePage();noticeMain.hidden=true;taskPage.hidden=false;taskPage.append(taskPanel)
+  $('#tasks').closest('.nav-area').open=true;syncNavigation();window.scrollTo(0,0)
+ }else if(taskPage.hidden){
+  taskDrawer.append(taskPanel);taskDrawer.hidden=false;$('#taskBell').setAttribute('aria-expanded','true')
+ }
+ $('#taskFull').hidden=!taskPage.hidden
+ $('#taskClose').textContent=taskPage.hidden?'닫기':'이전 화면'
+ pollTasks()
+}
+$('#taskBell').onclick=()=>taskDrawer.hidden?openTasks(false):hideTasks()
+$('#tasks').onclick=$('#taskFull').onclick=()=>openTasks(true)
+$('#taskClose').onclick=()=>{hideTasks();exitNoticePage();$('#taskBell').focus()}
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!taskDrawer.hidden)hideTasks()})
+async function enqueueTasks(tickets){
+ const result=await taskAPI({op:'start',tickets})
+ if(!result.id)throw Error('작업 등록 결과를 확인하세요.')
+ selectedTask=result.id
+ taskSignature=''
+ openTasks(false)
+}
+async function pollTasks(){
+ clearTimeout(taskTimer)
+ const version=++taskVersion
+ let busy=false
+ try{
+  const {items}=await taskAPI({op:'list'})
+  if(version!==taskVersion||!Array.isArray(items))return
+  taskAvailable=true
+  for(const id of ['taskBell','tasks','marketBackgroundLabel'])$('#'+id).hidden=false
+  const state=JSON.stringify(items.map(t=>[t.ID,t.State]))
+  if(lastTaskState&&lastTaskState!==state&&items.some(t=>t.State!=='running'))syncNotices({op:'list'})
+  lastTaskState=state
+  const active=items.filter(x=>x.State==='running')
+  busy=active.length>0
+  $('#taskBadge').hidden=!busy
+  $('#taskBadge').textContent=active.length
+  $('#taskSummary').textContent=noticeClusterName+' · 진행 '+active.length+'건 · 최근 '+items.length+'건'
+  $('#taskError').textContent=''
+  if(taskPage.hidden&&taskDrawer.hidden)return
+  const chosen=items.find(x=>x.ID===selectedTask)||items[0]
+  const signature=JSON.stringify([items,chosen?.ID])
+  if(taskSignature!==signature){
+   taskSignature=signature
+   const list=$('#taskRows')
+   list.replaceChildren()
+   for(const t of items){
+    const row=document.createElement('button')
+    row.setAttribute('aria-pressed',String(t===chosen))
+    row.onclick=()=>{selectedTask=t.ID;pollTasks()}
+    const title=document.createElement('strong'),meta=document.createElement('small'),meter=document.createElement('progress')
+    title.textContent=t.Releases[0]+(t.Releases.length>1?' 외 '+(t.Releases.length-1)+'개':'')
+    meta.textContent=taskLabels[t.State]+' · '+t.Done+'/'+t.Releases.length+' · '+new Date(t.Started).toLocaleString('ko-KR')
+    meter.max=t.Releases.length;meter.value=t.Done
+    row.append(title,meta,meter);list.append(row)
+   }
+   if(!chosen)list.textContent='아직 등록된 Helm 작업이 없습니다.'
+   $('#taskDetail').hidden=!chosen
+   if(chosen){
+    $('#taskStages').replaceChildren(...chosen.Releases.map((label,i)=>textElement('li',(i<chosen.Done?'완료':i===chosen.Done?taskLabels[chosen.State]:chosen.State==='running'?'대기':'미실행')+' · '+label)))
+    $('#taskStop').hidden=chosen.State!=='running'||chosen.Done+1>=chosen.Releases.length
+    $('#taskStop').disabled=false
+    $('#taskStop').onclick=run(async()=>{await taskAPI({op:'stop',id:chosen.ID});$('#taskStop').disabled=true})
+    if($('#taskLog').dataset.task!==chosen.ID){$('#taskLog').dataset.task=chosen.ID;$('#taskLog').textContent=''}
+   }
+  }
+  if(chosen){
+   const {lines}=await taskAPI({op:'logs',id:chosen.ID})
+   if(version!==taskVersion)return
+   const el=$('#taskLog'),tail=el.scrollHeight-el.scrollTop-el.clientHeight<32
+   const content=lines.join('\n')||'로그 수신 대기 중…'
+   if(el.textContent!==content){el.textContent=content;if(tail)el.scrollTop=el.scrollHeight}
+  }
+ }catch(err){if(version===taskVersion)$('#taskError').textContent='작업 조회 실패 · '+err.message}
+ finally{if(version===taskVersion&&taskAvailable)taskTimer=setTimeout(pollTasks,busy?1300:12000)}
+}
+if(document.body.dataset.backend==='go'&&!sampleMode)pollTasks()
+
+function exitNoticePage(){
+ hideTasks()
+ if(!taskPage.hidden){taskPage.hidden=true;noticeMain.hidden=false;syncNavigation()}
+ if(noticePage.hidden&&securityPage.hidden&&diagnosisPage.hidden&&topologyPage.hidden)return
+ if(!topologyPage.hidden){
+  if(document.fullscreenElement===topologyPage)void document.exitFullscreen()
+  topologyPage.hidden=true
+  topologyRequest?.abort();topologyDetailRequest?.abort();clearTimeout(topologyFlowTimer)
+  closeTopologyOptions()
+ }
+ if(!diagnosisPage.hidden){
+  diagnosisController?.abort();diagnosisLLMRequest?.abort()
+  diagnosisPage.hidden=true
+ }
+ if(!securityPage.hidden){
+  securityRequest?.abort()
+  securityPage.hidden=true
+  securityResults.replaceChildren()
+  $('#reviewImages').onclick=null
+ }
+ noticePage.hidden=true;noticeMain.hidden=false
+ syncNavigation()
+}
+$('#sidebar').addEventListener('click',e=>{
+ if(e.target.closest('button:not([aria-expanded])')&&!e.target.closest('#alerts'))exitNoticePage()
+},true)
+$('#alerts').onclick=$('#openAllAlerts').onclick=()=>{
+ exitNoticePage();collapse();closeDrawer();stack.replaceChildren()
+ noticeMain.hidden=true;noticePage.hidden=false
+ $('#alerts').closest('.nav-area').open=true
+ syncNavigation()
+ $('#noticeQuery').value='';$('#noticeType').value='';$('#onlyUnread').checked=false
+ renderAlerts();window.scrollTo(0,0);$('#noticeHeading').focus({preventScroll:true})
+}
+$('#noticeBack').onclick=()=>{exitNoticePage();bell.focus()}
+$('#noticeQuery').oninput=$('#noticeType').onchange=$('#onlyUnread').onchange=renderAlerts
+$('#drawerRead').onclick=$('#pageRead').onclick=()=>{
+ syncNotices({op:'read',ids:notices.map(n=>n.id),read:true})
+ for(const n of notices)n.read=true
+ stack.replaceChildren();renderAlerts()
+}
+$('#clearAlerts').onclick=()=>{
+ syncNotices({op:'clear',ids:notices.map(n=>n.id)})
+ notices.length=0;stack.replaceChildren();renderAlerts()
+}
+syncNotices({op:'list'})
 const message=(s,bad=false)=>{notice.textContent=s;notice.className=bad?'bad':'';if(bad&&(!notices[0]||Date.now()-notices[0].time>500))reportError(0,$('#page').textContent)}
 function run(fn){return async()=>{try{await fn()}catch(e){message(e.message,true)}}}
 function bind(id,fn){$('#'+id).onclick=run(fn)}
@@ -260,24 +496,44 @@ for(const [label,kinds,path] of groups){
 }
 function collapse(){$('#sidebar').classList.remove('open');$('#toggle').setAttribute('aria-expanded','false')}
 $('#toggle').onclick=()=>$('#toggle').setAttribute('aria-expanded',String($('#sidebar').classList.toggle('open')))
+const navigationDialogs={
+
+ studioDialog:'studio',componentsDialog:'marketOpen',registryDialog:'registry',
+ teamDialog:'teamButton',connectionsDialog:'connectionsButton'
+}
+function syncNavigation(){
+ const opened=Object.keys(navigationDialogs).find(id=>document.getElementById(id)?.open)
+ let selected
+ if(opened)selected=document.getElementById(navigationDialogs[opened])
+ else if(!taskPage.hidden)selected=$('#tasks')
+ else if(!topologyPage.hidden)selected=$('#topologyOpen')
+ else if(!diagnosisPage.hidden)selected=$('#diagnose')
+ else if(!securityPage.hidden)selected=$('#securityOpen')
+ else if(!noticePage.hidden)selected=$('#alerts')
+ else if(monitoring)selected=monitorSection==='overview'?$('#monitor'):Array.from(monitorNav.children).find(item=>item.dataset.view===monitorSection)
+ else if(home)selected=$('#home')
+ else if(helm)selected=$('#helm')
+ else selected=menus.get(kind.value)?.item||$('#resources')
+ for(const item of document.querySelectorAll('#sidebar button.active,#sidebar button[aria-current]')){
+  if(item===selected)continue
+  item.classList.remove('active')
+  item.removeAttribute('aria-current')
+ }
+ if(selected){
+  selected.classList.add('active')
+  selected.setAttribute('aria-current','page')
+ }
+}
 function heading(){
+ syncNavigation()
  if(monitoring){
   $('#page').textContent=monitorSection==='overview'?'모니터링':'모니터링 / '+monitorViews.get(monitorSection)
   $('#crumb').textContent='운영 현황  /  '+(ns.value.trim()||'전체 네임스페이스')
-  for(const el of document.querySelectorAll('#sidebar button.active:not(#monitor)'))el.classList.remove('active')
-  $('#monitor').classList.toggle('active',monitorSection==='overview')
-  for(const item of monitorNav.children){
-   const selected=item.dataset.view===monitorSection
-   item.classList.toggle('active',selected)
-   if(selected)item.setAttribute('aria-current','page');else item.removeAttribute('aria-current')
-  }
   for(const id of ['#columns','#kindLabel'])$(id).hidden=true
   $('#all').hidden=false
   return
  }
- for(const [key,{item}] of menus)item.classList.toggle('active',!home&&!helm&&key===kind.value)
  const {group,label}=menus.get(kind.value)||{label:'자원 관리'}
- $('#resources').classList.toggle('active',!helm&&!group)
  if(!home&&!helm&&group){group.open=true;group.closest('.nav-area').open=true}
  $('#page').textContent=helm?'Helm 관리':kind.selectedOptions[0].text
  $('#crumb').textContent=(helm?'릴리스':label)+'  /  '+(ns.disabled?'클러스터 범위':ns.value.trim()||'전체 네임스페이스')
@@ -738,7 +994,7 @@ async function followResource(resource,space,global,data,g){
  }
 }
 async function api(body,signal,{inlineForbidden=false,silentProbe=false}={}) {
-  const response=await fetch('./api/operations',{signal,method:'POST',headers:{'Content-Type':'application/json','X-KI2-Action':'1','X-KI2-Client':document.body.dataset.apiClient||'v0.2.0-beta.1'},body:JSON.stringify(body),cache:'no-store'})
+  const response=await fetch('./api/operations',{signal,keepalive:body.action==='notifications',method:'POST',headers:{'Content-Type':'application/json','X-KI2-Action':'1','X-KI2-Client':document.body.dataset.apiClient||'v0.2.0-beta.1'},body:JSON.stringify(body),cache:'no-store'})
   const data=await response.json().catch(()=>({}))
   if(!silentProbe&&!response.ok&&response.status!==404&&!(response.status===403&&(body.action==='watch'||inlineForbidden))&&!signal?.aborted)reportError(response.status,body.resource||body.action,body.namespace)
   if(!response.ok)throw Object.assign(Error(response.status===403&&body.action==='list'?queryDenied(body.resource,body.namespace):(data.error||data.message||'요청 실패 · '+response.status)),{status:response.status})
@@ -778,18 +1034,37 @@ async function compare(b){
   const result=await api(b)
   if(g!==generation||dlg.open)return
   ticket=result.ticket
+  dlg.dataset.helmAction=['install','upgrade','helmRollback','uninstall'].includes(b.action)?b.action:''
+  $('#helmLog').textContent='';$('#helmMeter').hidden=true
+  $('#back').textContent='취소';$('#apply').hidden=false;$('#apply').disabled=false
   secretConfirmation=['secretcreate','secretrotate'].includes(b.action)?b.yaml:undefined
   $('#target').textContent=[b.namespace||'클러스터',b.chart||b.resource,result.name||b.name,b.action].filter(Boolean).join(' / ')
+  dlg.dataset.noticeResource=b.resource||'';dlg.dataset.noticeSpace=b.namespace||''
+  const storage=$('#storageReview')
+  storage.textContent=b.action==='uninstall'?(result.storage||'데이터 유지 여부 확인 불가 · 삭제 전 PVC를 확인하세요.'):''
+  storage.hidden=!storage.textContent
+  storage.dataset.warning=String(/삭제 예정|삭제 위험|삭제 중|확인 불가|확인 필요|손실 위험/.test(storage.textContent))
   highlight($('#before'),result.before,result.after,'새 자원')
   highlight($('#after'),result.after,result.before,'삭제 예정')
   $('#apply').textContent=['delete','uninstall','secretdelete'].includes(b.action)?'삭제 확인':'확인 후 적용'
+  $('#helmBackgroundLabel').hidden=!taskAvailable||!['install','upgrade'].includes(b.action)
+  $('#helmBackground').checked=false
   dlg.showModal()
   message('비교 결과는 2분 동안 유효합니다.')
 }
 bind('apply',async()=>{
   const current=ticket
   if(!current)return
+  const helmAction=dlg.dataset.helmAction,log=$('#helmLog'),meter=$('#helmMeter')
+  let keep=false,timer
+  if(helmAction){
+    meter.hidden=false;meter.removeAttribute('value');meter.scrollIntoView({block:'nearest'})
+    const start=Date.now()
+    logStep(log,'변경 검증 완료 · Helm '+helmAction+' 요청 전송')
+    timer=setInterval(()=>logStep(log,'서버 응답 대기 · '+Math.floor((Date.now()-start)/1000)+'초'),5000)
+  }
   const target=$('#target').textContent
+  const appliedResource=dlg.dataset.noticeResource,appliedSpace=dlg.dataset.noticeSpace
   const sealedInput=secretConfirmation
   const apply=$('#apply'),back=$('#back')
   ticket=null;secretConfirmation=undefined
@@ -798,17 +1073,30 @@ bind('apply',async()=>{
   message('적용 중…')
   const g=generation
   try{
-    await api({action:'confirm',ticket:current,...(sealedInput?{yaml:sealedInput}:{})})
-    storeNotice({title:'변경을 적용했습니다.',scope:target,time:Date.now(),count:1,success:true})
+    if(helmAction&&$('#helmBackground').checked&&!$('#helmBackgroundLabel').hidden){
+     await enqueueTasks([current]);editor.hidden=true;message('작업 센터에 등록했습니다.');return
+    }
+    if(helmAction)await confirmHelm(current,log)
+    else await api({action:'confirm',ticket:current,...(sealedInput?{yaml:sealedInput}:{})})
+    if(helmAction){clearInterval(timer);logStep(log,'적용 응답 수신 · 목록 갱신 중')}
+    storeNotice({title:'변경을 적용했습니다.',scope:target,resource:appliedResource,space:appliedSpace,time:Date.now(),count:1,success:true})
     if(g!==generation)return
     editor.hidden=true
     apply.textContent='목록 갱신 중…'
     await refresh()
     message('적용했습니다. '+notice.textContent)
     if(studioDialog.open&&$('#studioHistory').open)void refreshStudioHistory()
+    if(helmAction&&g===generation){
+      meter.value=1;logStep(log,'적용 완료 · 자원 준비 상태는 별도로 확인하세요.')
+      keep=true;back.textContent='닫기'
+    }
+  }catch(e){
+    if(helmAction&&g===generation){keep=true;meter.hidden=true;logStep(log,'오류 · '+e.message);back.textContent='닫기'}
+    throw e
   }finally{
-    dlg.close()
-    apply.disabled=false;back.disabled=false
+    clearInterval(timer)
+    if(!keep)dlg.close()
+    apply.hidden=keep;apply.disabled=false;back.disabled=false
   }
 })
 dlg.addEventListener('cancel',event=>{if($('#apply').disabled)event.preventDefault()})
@@ -1965,9 +2253,7 @@ function mode(on){
   home=false
   monitoring=false
   monitorNav.hidden=true
-  $('#monitor').classList.remove('active')
   collapse();helm=on;$('#charts').hidden=!on;$('#kindLabel').hidden=on;$('#new').hidden=on
-  $('#helm').classList.toggle('active',on);$('#resources').classList.toggle('active',!on)
   reset()
 }
 bind('resources',()=>{kind.value='all';mode(false);return refresh()})
@@ -2069,33 +2355,398 @@ function chartEdit(chart,name,namespaceDefault=ns.value.trim()){
   edit({namespace,action:name?'upgrade':'install',chart:chart.id,name:release},'Helm · '+release+(name?' 업그레이드 · 기존 값을 교체합니다':' 설치'),chart.values)
  }
 }
-const componentCharts=[
- {name:'Flux',ids:['flux','flux2'],namespace:'flux-system',description:'GitOps 동기화'},
- {name:'Tekton',ids:['tekton','tekton-pipelines'],namespace:'tekton-pipelines',description:'CI 파이프라인'},
- {name:'Gitea',ids:['gitea'],namespace:'gitea',description:'선택 · 클러스터 내부 Git 저장소'},
- {name:'Zot',ids:['zot'],namespace:'registry',description:'선택 · OCI 레지스트리 (기본 차트는 시험용 임시 저장소)'}
-]
-const componentsDialog=$('#componentsDialog')
-$('#componentsClose').onclick=()=>componentsDialog.close()
-$('#componentsOpen').onclick=()=>{
- const items=$('#componentsList')
+const marketDefinitions=[
+ ['flux','Flux','CI/CD','GitOps 동기화','flux-system','공식 YAML','source-controller'],
+ ['tekton','Tekton','CI/CD','파이프라인 · 기본 lite 프로필','tekton-operator','Operator','tekton-operator'],
+ ['gitea','Gitea','CI/CD','Git 저장소 · SQLite 단일 인스턴스','gitea'],
+ ['zot','Zot','CI/CD','OCI 이미지 레지스트리','registry'],
+ ['metrics-server','Metrics Server','모니터링','노드·Pod CPU 및 메모리 사용량 · HPA용 Metrics API','kube-system','Helm','metrics-server'],
+ ['prometheus','Prometheus','모니터링','메트릭과 알림 수집','monitoring'],
+ ['alertmanager','Alertmanager','모니터링','알림 그룹화·전송','monitoring'],
+ ['grafana','Grafana','모니터링','대시보드와 시각화','monitoring'],
+ ['loki','Loki','로그','단일 인스턴스 · 파일시스템','logging'],
+ ['alloy','Grafana Alloy','로그','로그·메트릭 수집 에이전트','logging'],
+ ['cilium','Cilium · Hubble','네트워크','CNI 및 네트워크 흐름 관측','kube-system','Helm','cilium-operator'],
+ ['metallb','MetalLB','네트워크','LoadBalancer · 별도 IP 풀 필요','metallb-system'],
+ ['traefik','Traefik','네트워크','Ingress Controller','traefik'],
+ ['cert-manager','cert-manager','보안','TLS 인증서 관리','cert-manager'],
+ ['trivy-operator','Trivy Operator','보안','취약점 보고서와 정책 점검','trivy-system'],
+ ['longhorn','Longhorn','스토리지','분산 스토리지 · 노드 의존성 확인','longhorn-system'],
+ ['local-path-provisioner','Local Path Provisioner','스토리지','노드 로컬 PV','local-path-storage','공식 YAML','local-path-provisioner'],
+ ['kubevirt','KubeVirt','가상화','가상머신 관리 · KVM 필요','kubevirt','Operator','virt-operator'],
+ ['cdi','CDI','가상화','가상머신 디스크 가져오기','cdi','Operator','cdi-operator'],
+ ['velero','Velero','백업','백업·복원 · 저장소와 플러그인 필요','velero']
+].map(([key,name,category,description,namespace,type='Helm',controller])=>({key,name,category,description,namespace,type,controller}))
+const componentsDialog=$('#componentsDialog'),marketConfig=$('#marketConfig'),marketForm=$('#marketForm')
+const marketStatus=$('#marketStatus'),marketProgress=$('#marketProgress'),marketPlans=$('#marketPlans'),marketApply=$('#marketApply'),marketCheck=$('#marketCheck')
+let marketPackages={},marketMirror=false,marketInstalled=[],marketScope='',marketRequest,marketBusy=false,marketChanged=false
+const marketSelected=new Map(),marketDetected=new Set()
+let marketReviews=[]
+for(const category of new Set(marketDefinitions.map(d=>d.category)))$('#marketCategory').add(new Option(category,category))
+
+function marketInvalidate(){
+ marketReviews=[];marketApply.disabled=true;marketPlans.replaceChildren();marketProgress.textContent='';$('#marketMeter').hidden=true;$('#marketStep').textContent=''
+ $('#marketCount').textContent=marketSelected.size+'개 선택'
+ marketCheck.disabled=!marketSelected.size||marketBusy
+}
+function marketLock(busy){
+ marketBusy=busy
+ for(const control of componentsDialog.querySelectorAll('button,input,select')){if(busy){control.dataset.wasDisabled=String(control.disabled);control.disabled=true}else control.disabled=control.dataset.wasDisabled==='true'}
+}
+function marketRender(){
+ const items=$('#componentsList'),q=$('#marketQuery').value.trim().toLowerCase(),cat=$('#marketCategory').value
  items.replaceChildren()
- for(const component of componentCharts){
-  const chart=charts.find(item=>component.ids.includes(item.id))
-  const row=document.createElement('li')
-  const detail=document.createElement('div'),title=document.createElement('strong'),caption=document.createElement('small')
-  title.textContent=component.name+(chart&&installedCharts.has(chart.name)?' · 설치됨':'')
-  caption.textContent=component.description+' · '+(chart?chart.version:'카탈로그 미등록')
-  detail.append(title,caption)
-  const install=button('설치 검토',()=>{
-   componentsDialog.close()
-   chartEdit(chart,undefined,component.namespace)
-  })
-  install.disabled=!chart
-  row.append(detail,install)
-  items.append(row)
+ const profile=$('#marketProfile').value
+ $('#profileNote').textContent=({Minimal:'콘솔 단독 사용 가능 · Zot는 선택 사항',Standard:'외부 Git · OCI 사용 가능 / 필요한 구성요소만 선택 · 검사는 파이프라인에서 설정',Enterprise:'외부 Git · OCI 연동 가능 / 서명 및 노드 점검은 별도 구성'})[profile]||''
+ for(const d of marketDefinitions){
+  if(profile==='Minimal'&&d.key!=='zot'||profile==='Standard'&&!baseKeys.includes(d.key))continue
+  if((cat&&cat!==d.category)||![d.key,d.name,d.type,d.description,d.category].join(' ').toLowerCase().includes(q))continue
+  const versions=marketPackages[d.key]||[],fallback=!versions.length&&charts.find(c=>c.id===d.key)
+  const chosen=marketSelected.get(d.key),li=document.createElement('li'),label=document.createElement('label'),check=document.createElement('input')
+  check.type='checkbox';check.checked=!!chosen;check.disabled=!versions.length;check.setAttribute('aria-label',d.name+' 선택')
+  check.onchange=()=>{if(!check.checked){marketSelected.delete(d.key);marketInvalidate();marketRender()}else{check.checked=false;marketSettings(d)}}
+  label.append(check,d.name);li.append(label)
+  const line=(text,style='')=>{const node=document.createElement('small');node.className=style;node.textContent=text;li.append(node)}
+  line(d.category+' · '+d.type+' · '+(versions[0]?.version||fallback?.version||'설치 소스 없음'))
+  line(d.description)
+  const releases=marketMatches(d)
+  for(const r of releases){
+   const running=r.status==='deployed'
+   line((running?'설치됨':r.status)+' · '+r.namespace+'/'+r.name+' · '+r.chart,running?'installed':'')
+  }
+  if(!releases.length&&marketDetected.has(d.key))line('설치 감지 · 컨트롤러 확인됨','installed')
+  if(chosen)line((chosen.upgrade?'업그레이드':'설치 예정')+' · '+chosen.namespace+' / '+chosen.release+' · '+chosen.version.version)
+  const tools=document.createElement('div');tools.className='row'
+  if(versions.length){
+   const source=document.createElement('a');source.href=(chosen?.version||versions[0]).url;source.target='_blank';source.rel='noopener noreferrer';source.textContent='공식 파일 ↗'
+   tools.append(source,button('설정',()=>marketSettings(d)))
+   for(const r of releases.filter(x=>x.status==='deployed'&&x.chartName===d.key)){
+    if(d.key==='zot'&&r.chart==='zot-0.1.0'){line('기존 시험용 차트 · 별도 이름으로 설치하세요.');continue}
+    tools.append(button('업그레이드 · '+r.name,()=>marketSettings(d,r)))
+   }
+  }else{
+   const review=button('설치 검토',()=>{componentsDialog.close();chartEdit(fallback,undefined,d.namespace)})
+   review.disabled=!fallback;tools.append(review)
+   if(fallback&&d.key==='zot')line('시험용 · 임시 저장소 및 인증 없음')
+  }
+  for(const r of releases){
+   tools.append(button('삭제 검토 · '+r.namespace+'/'+r.name,()=>{
+    if(marketBusy)return
+    componentsDialog.close()
+    return compare({namespace:r.namespace,name:r.name,action:'uninstall'})
+   },'danger'))
+  }
+  li.append(tools);items.append(li)
  }
- componentsDialog.showModal()
+ if(!items.childElementCount)items.textContent='일치하는 구성요소가 없습니다.'
+}
+function marketSettings(d,release){
+ const f=marketForm.elements,versions=marketPackages[d.key],old=release?null:marketSelected.get(d.key)
+ marketForm.reset()
+ $('#marketConfigTitle').textContent=d.name+' · '+(release||old?.upgrade?'업그레이드':'설치 설정')
+ f.version.replaceChildren(...versions.map(v=>new Option(v.version,v.id)))
+ f.version.value=old?.version.id||versions[0].id
+ f.namespace.value=release?.namespace||old?.namespace||d.namespace
+ f.release.value=release?.name||old?.release||d.key
+ f.release.readOnly=!!(release||old?.upgrade)
+ f.namespace.readOnly=f.release.readOnly||d.type!=='Helm'
+ const storage=['gitea','zot','grafana','loki','prometheus'].includes(d.key)
+ const auth=['gitea','zot','grafana'].includes(d.key)
+ const fields={size:storage,storage,auth,host:auth,tls:auth,hubble:d.key==='cilium'}
+ for(const [key,show] of Object.entries(fields)){
+  const el=f[key];el.disabled=!show;el.parentElement.hidden=!show
+  if(key==='hubble')el.checked=old?.settings.hubble??true
+  else el.value=old?.settings[key]??(key==='size'?'10Gi':'')
+ }
+ f.auth.required=auth;f.size.required=storage
+ f.extra.value=old?.settings.extra||'{}'
+ const hint={'metrics-server':'클러스터당 하나만 설치하세요. kubelet 인증서와 10250 포트 연결을 확인하세요.',gitea:'기존 Secret 키 username, password 필요. 외부 DB는 고급 설정에서 지정하세요.',zot:'기존 Secret의 htpasswd 키를 사용합니다. 기본 서비스는 ClusterIP입니다.',grafana:'기존 Secret 키 admin-user, admin-password 필요.',cilium:'기존 CNI 교체는 지원하지 않습니다. 신규 클러스터의 CNI 설치 또는 기존 Cilium 업그레이드만 검토하세요.',velero:'고급 설정에 configuration.backupStorageLocation과 공급자 플러그인, 기존 인증 Secret을 지정하세요.',tekton:'Operator와 TektonConfig를 설치합니다. 기본 profile은 lite입니다.'}
+ $('#marketHint').textContent=[hint[d.key]||d.description,auth?'Ingress 사용 시 호스트와 TLS Secret을 함께 지정하세요.':'',f.release.readOnly?'기존 Values를 교체합니다. 필요한 값을 모두 다시 입력하세요.':''].filter(Boolean).join(' ')
+ $('#marketError').textContent=''
+ marketForm.onsubmit=e=>{
+  e.preventDefault()
+  try{
+   const namespace=f.namespace.value.trim(),releaseName=f.release.value.trim()
+   if(!valid(namespace)||!valid(releaseName))throw Error('네임스페이스와 릴리스 이름을 확인하세요.')
+   const settings=Object.fromEntries(Object.keys(fields).map(k=>[k,k==='hubble'?f.hubble.checked:f[k].value.trim()]))
+   settings.extra=f.extra.value
+   const values=marketValues(d.key,settings)
+   marketSelected.set(d.key,{d,settings,namespace,release:releaseName,version:versions.find(v=>v.id===f.version.value),upgrade:f.release.readOnly,values})
+   marketConfig.close();marketInvalidate();marketRender()
+  }catch(err){$('#marketError').textContent=err.message}
+ }
+ marketConfig.showModal()
+}
+function marketValues(key,{storage,size,auth,host,tls,hubble,extra}){
+ if(size&&!/^[1-9]\d*(Mi|Gi|Ti)$/.test(size))throw Error('PVC 용량 예시 · 10Gi')
+ if((host&&!tls)||(!host&&tls))throw Error('Ingress 호스트와 TLS Secret을 함께 입력하세요.')
+ for(const field of [auth,tls,host,storage])if(field&&!field.split('.').every(valid))throw Error('이름과 호스트 형식을 확인하세요.')
+ const pvc={enabled:true,size,...(storage?{storageClass:storage}:{})}
+ let values={}
+ if(key==='zot')values={service:{type:'ClusterIP'},persistence:true,pvc:{create:true,storage:size,...(storage?{storageClassName:storage}:{})},mountConfig:true,configFiles:{'config.json':JSON.stringify({storage:{rootDirectory:'/var/lib/registry'},http:{address:'0.0.0.0',port:'5000',auth:{htpasswd:{path:'/auth/htpasswd'}}}})},externalSecrets:[{secretName:auth,mountPath:'/auth'}]}
+ if(key==='gitea')values={persistence:pvc,gitea:{admin:{existingSecret:auth},config:{database:{DB_TYPE:'sqlite3'},session:{PROVIDER:'file'},cache:{ADAPTER:'memory'},queue:{TYPE:'level'}}},'postgresql-ha':{enabled:false},postgresql:{enabled:false},'valkey-cluster':{enabled:false},valkey:{enabled:false}}
+ if(key==='grafana')values={admin:{existingSecret:auth},persistence:{enabled:true,size,...(storage?{storageClassName:storage}:{})}}
+ if(key==='prometheus')values={server:{persistentVolume:pvc}}
+ if(key==='cert-manager')values={crds:{enabled:true}}
+ if(key==='cilium')values={hubble:{enabled:hubble,relay:{enabled:hubble}}}
+ if(key==='tekton')values={profile:'lite'}
+ if(key==='loki')values={singleBinary:{replicas:1,persistence:{enabled:true,size,...(storage?{storageClass:storage}:{})}},read:{replicas:0},write:{replicas:0},backend:{replicas:0},loki:{commonConfig:{replication_factor:1},storage:{type:'filesystem'},schemaConfig:{configs:[{from:'2024-04-01',store:'tsdb',object_store:'filesystem',schema:'v13',index:{prefix:'index_',period:'24h'}}]}}}
+ if(host)values.ingress={enabled:true,hosts:key==='grafana'?[host]:[{host,paths:[{path:'/'}]}],tls:[{secretName:tls,hosts:[host]}]}
+ const overrides=JSON.parse(extra||'{}')
+ if(!overrides||Array.isArray(overrides)||typeof overrides!=='object')throw Error('고급 설정은 JSON 객체로 입력하세요.')
+ function merge(base,changes){
+  for(const [k,v] of Object.entries(changes)){
+   if(['__proto__','constructor','prototype'].includes(k))throw Error('허용되지 않은 설정 키입니다.')
+   if(v&&typeof v==='object'&&!Array.isArray(v))base[k]=merge(Object.hasOwn(base,k)&&base[k]&&typeof base[k]==='object'?base[k]:{},v)
+   else base[k]=v
+  }
+  return base
+ }
+ return JSON.stringify(merge(values,overrides))
+}
+
+const kitForm=$('#kitForm'),kitOpen=$('#kitOpen')
+const baseKeys=['metrics-server','flux','tekton','gitea','zot']
+function marketMatches(d){
+ const alias=({flux:'flux2',tekton:'tekton-pipelines'})[d.key]
+ return marketInstalled.filter(r=>r.chartName===d.key||(alias&&r.chartName===alias)||r.chart===d.key+'-'+marketPackages[d.key]?.[0]?.version)
+}
+function kitMissing(){
+ return baseKeys.map(key=>marketDefinitions.find(d=>d.key===key)).filter(d=>!marketMatches(d).length&&!marketDetected.has(d.key))
+}
+function kitHide(){
+ kitForm.hidden=true
+ kitOpen.setAttribute('aria-expanded','false')
+}
+$('#kitClose').onclick=kitHide
+kitOpen.onclick=()=>{
+ if(!kitForm.hidden)return kitHide()
+ const missing=kitMissing()
+ const blocked=baseKeys.filter(key=>{
+  const releases=marketMatches(marketDefinitions.find(d=>d.key===key))
+  return releases.length&&!releases.some(r=>r.status==='deployed')
+ })
+ const skipped=baseKeys.filter(key=>!blocked.includes(key)&&!missing.some(d=>d.key===key))
+ const unsupported=missing.filter(d=>!marketPackages[d.key]?.length)
+ const storage=missing.some(d=>['gitea','zot'].includes(d.key))
+ kitForm.hidden=false
+ kitOpen.setAttribute('aria-expanded','true')
+ for(const el of kitForm.querySelectorAll('input')){
+  el.disabled=['storage','size'].includes(el.name)?!storage:!missing.some(d=>d.key===el.name)
+  el.parentElement.hidden=el.disabled
+ }
+ $('#kitSummary').textContent=[missing.length?'설치 대상 · '+missing.map(d=>d.name+' ('+d.namespace+')').join(', '):blocked.length?'추가 설치 대상이 없습니다.':'모든 기본 패키지가 감지되었습니다.',blocked.length?'설치 상태 확인 필요 · '+blocked.join(', ')+' (실패 또는 대기 중인 릴리스는 자동 재설치하지 않습니다.)':'',skipped.length?'기존 설치 제외 · '+skipped.join(', '):'',storage?'각 네임스페이스에 준비한 Secret 이름을 입력하세요.':'','사전 점검 시 기존 선택을 이 구성으로 교체합니다.'].filter(Boolean).join(' / ')
+ $('#kitError').textContent=unsupported.length?'설치 소스 없음 · '+unsupported.map(d=>d.name).join(', '):''
+ kitForm.querySelector('[type=submit]').disabled=!missing.length||!!unsupported.length
+ kitForm.scrollIntoView({block:'nearest'})
+}
+kitForm.onsubmit=async e=>{
+ e.preventDefault()
+ if(marketBusy||kitOpen.disabled||kitForm.hidden)return
+ try{
+  const f=kitForm.elements
+  const entries=kitMissing().map(d=>{
+   const needs=['gitea','zot'].includes(d.key)
+   const auth=needs?f.namedItem(d.key).value.trim():''
+   if(needs&&!auth)throw Error(d.name+' 인증 Secret 이름을 입력하세요.')
+   const settings={auth,size:needs?f.namedItem('size').value.trim():'',storage:needs?f.namedItem('storage').value.trim():'',host:'',tls:'',extra:'{}'}
+   return {d,settings,namespace:d.namespace,release:d.key,version:marketPackages[d.key][0],upgrade:false,values:marketValues(d.key,settings)}
+  })
+  if(!entries.length)return
+  marketSelected.clear()
+  for(const entry of entries)marketSelected.set(entry.d.key,entry)
+  for(const id of ['marketQuery','marketCategory','marketProfile'])$('#'+id).value=''
+  kitHide();marketInvalidate();marketRender()
+  await marketCheck.onclick()
+ }catch(e){$('#kitError').textContent=e.message}
+}
+async function confirmHelm(ticket,log){
+ const response=await fetch('./api/operations',{method:'POST',headers:{'Content-Type':'application/json','X-KI2-Action':'1','X-KI2-Client':document.body.dataset.apiClient||'v0.2.0-beta.1'},body:JSON.stringify({action:'confirm',ticket,helmstream:true}),cache:'no-store'})
+ const check=([status,data])=>{
+  if(!Number.isInteger(status)||status<200||status>=300)throw Object.assign(Error(data?.error||data?.message||'Helm 응답 오류 · '+status),{status})
+  return data
+ }
+ if(!response.headers.get('content-type')?.includes('application/x-ndjson')){
+  return check([response.status,await response.json().catch(()=>({}))])
+ }
+ const reader=response.body.pipeThrough(new TextDecoderStream()).getReader()
+ let buffer=''
+ try{
+  while(true){
+   const {value,done}=await reader.read()
+   if(done)throw Error('로그 연결 종료 · 릴리스 상태 확인 후 다시 시도하세요.')
+   buffer+=value
+   let idx
+   while((idx=buffer.indexOf('\n'))!==-1){
+    const frame=JSON.parse(buffer.slice(0,idx))
+    buffer=buffer.slice(idx+1)
+    if(frame[0]!==102)return check(frame)
+    if(typeof frame[1]?.log==='string')logStep(log,frame[1].log)
+   }
+   if(buffer.length>1048576)throw Error('Helm 응답 크기 초과')
+  }
+ }finally{await reader.cancel().catch(()=>{})}
+}
+function logStep(node,text){
+ const follow=node.scrollHeight-node.scrollTop-node.clientHeight<24
+ node.append('['+new Date().toLocaleTimeString('ko-KR',{hour12:false})+'] '+text+'\n')
+ if(follow)node.scrollTop=node.scrollHeight
+}
+function marketLog(text){
+ logStep(marketProgress,text)
+ if(marketProgress.clientHeight&&marketProgress.scrollHeight<=marketProgress.clientHeight)marketProgress.scrollIntoView({block:'nearest'})
+}
+function showMarketStep(stage,done,total,name=''){
+ const meter=$('#marketMeter')
+ meter.hidden=false;meter.max=total;meter.value=done
+ $('#marketStep').textContent=[stage,done+' / '+total,name].filter(Boolean).join(' · ')
+}
+async function marketInventory(){
+ marketRequest?.abort()
+ const request=marketRequest=new AbortController()
+ kitHide();kitOpen.disabled=true
+ marketInstalled=[];marketDetected.clear()
+ marketStatus.textContent='전체 네임스페이스에서 설치 상태 조회 중…'
+ const probe=body=>api(body,request.signal,{silentProbe:true})
+ const [releases,deployments]=await Promise.allSettled([probe({action:'releases',namespace:''}),probe({action:'list',resource:'deployments',namespace:''})])
+ if(request.signal.aborted||!componentsDialog.open)return
+ if(releases.status==='fulfilled')marketInstalled=releases.value.items||[]
+ const scope=ns.value.trim()
+ let scoped=false
+ if(releases.status==='rejected'&&scope){
+  try{
+   const local=await probe({action:'releases',namespace:scope})
+   if(request.signal.aborted||!componentsDialog.open)return
+   marketInstalled=local.items||[]
+   scoped=true
+  }catch{if(request.signal.aborted||!componentsDialog.open)return}
+ }
+ if(deployments.status==='fulfilled'){
+  for(const d of marketDefinitions)if(d.controller&&deployments.value.items?.some(item=>item.name===d.controller&&item.namespace===d.namespace))marketDetected.add(d.key)
+ }
+ kitOpen.disabled=releases.status!=='fulfilled'||deployments.status!=='fulfilled'||!!deployments.value.truncated||!!releases.value.truncated
+ kitOpen.title=kitOpen.disabled?'전체 설치 현황을 확인한 후 다시 시도하세요.':'기본 패키지 설정 열기'
+ marketScope=releases.status==='fulfilled'?'전체 릴리스 '+marketInstalled.length+'개':scoped?scope+' 릴리스만 표시 · 전체 조회 제한':'전체 릴리스 확인 불가 · 네임스페이스를 선택하고 다시 여세요.'
+ marketStatus.textContent=marketScope+(deployments.status==='rejected'||deployments.value.truncated?' · 컨트롤러 조회 제한':'')
+ marketRender()
+}
+async function openMarket(){
+ if(componentsDialog.open)return
+ kitHide();kitForm.reset();kitOpen.disabled=true;marketSelected.clear();marketInvalidate();marketInstalled=[];marketDetected.clear()
+ $('#marketQuery').value='';$('#marketCategory').value=''
+ $('#marketContext').textContent=(clusterSelect.selectedOptions[0]?.textContent||'현재 클러스터')+' · '+(marketMirror?'내부 미러':'공식 배포처')+' · SHA-256 고정 · 필요한 네임스페이스는 설치 시 생성합니다.'
+ marketRender();componentsDialog.showModal()
+ if(Object.keys(marketPackages).length)await marketInventory()
+ else marketStatus.textContent='이 서버는 기본 카탈로그만 제공합니다.'
+}
+$('#componentsOpen').onclick=run(openMarket)
+bind('marketOpen',async()=>{
+ const g=generation,c=await api({action:'catalog'})
+ if(g!==generation)return
+ charts=c.charts;marketPackages=c.market||{};marketMirror=c.mirror
+ return openMarket()
+})
+$('#componentsClose').onclick=()=>componentsDialog.close()
+$('#marketCancel').onclick=()=>marketConfig.close()
+$('#marketQuery').oninput=marketRender
+$('#marketProfile').onchange=marketRender
+$('#marketCategory').onchange=marketRender
+$('#marketRefresh').onclick=run(async()=>{marketInvalidate();await marketInventory()})
+componentsDialog.oncancel=e=>{if(marketBusy)e.preventDefault()}
+componentsDialog.onclose=()=>{marketRequest?.abort();marketSelected.clear();marketInvalidate();if(marketChanged&&helm){marketChanged=false;run(refresh)()}}
+for(const [id,resource] of [['marketGit','GitRepository'],['marketOCI','OCIRepository']])bind(id,()=>{componentsDialog.close();return discoverResource('source.toolkit.fluxcd.io',resource)})
+$('#marketZot').onclick=()=>{componentsDialog.close();$('#registry').click()}
+marketCheck.onclick=async()=>{
+ if(marketBusy||!marketSelected.size)return
+ kitHide();marketInvalidate();marketLock(true)
+ showMarketStep('사전 점검',0,marketSelected.size);marketProgress.scrollIntoView({block:'nearest'})
+ const g=generation
+ try{
+  const targets=new Set()
+  for(const entry of marketSelected.values()){
+   const {d,namespace,release,upgrade,version,values}=entry,key=namespace+'/'+release
+   if(targets.has(key))throw Error(key+' · 중복된 설치 대상입니다.')
+   targets.add(key)
+   if(!upgrade&&d.controller&&marketDetected.has(d.key))throw Error(d.name+' · 기존 컨트롤러가 감지됐습니다. 기존 설치 방식을 확인하세요.')
+   marketLog('점검 중 · '+d.name+' · '+key)
+   const rel=await api({action:'releases',namespace})
+   if(g!==generation||!componentsDialog.open)return
+   const existing=rel.items.find(r=>r.name===release)
+   if(!upgrade&&existing)throw Error(key+' · 이미 설치된 릴리스입니다.')
+   if(upgrade&&(!existing||existing.chartName!==d.key))throw Error(key+' · 기존 릴리스가 바뀌었습니다.')
+   const body={action:upgrade?'upgrade':'install',namespace,name:release,chart:version.id,values}
+   const plan=await api(body)
+   if(!plan.ticket||!plan.after)throw Error(key+' · 변경안이 비어 있습니다.')
+   if(g!==generation||!componentsDialog.open)return
+   marketReviews.push({body,plan,entry,expires:Date.now()+100000})
+   showMarketStep('사전 점검',marketReviews.length,marketSelected.size,d.name)
+   const box=document.createElement('details'),summary=document.createElement('summary'),pre=document.createElement('pre')
+   summary.textContent=[d.name,version.version,key,upgrade?'업그레이드':'설치','변경 내용'].join(' · ')
+   pre.textContent='SHA-256 '+version.sha256+'\n'+(plan.before?'기존\n'+plan.before+'\n':'')+'적용 예정\n'+plan.after
+   box.append(summary,pre);marketPlans.append(box)
+  }
+  marketLog('사전 점검 완료 · 릴리스 권한 및 렌더링 확인. 클러스터 자원 권한과 실제 준비 상태는 설치 중 달라질 수 있습니다.')
+  if(marketSelected.has('cilium')){
+   const label=document.createElement('label'),risk=document.createElement('input')
+   risk.type='checkbox';risk.id='marketCniApproval'
+   label.append(risk,' 기존 CNI와의 충돌 가능성 및 네트워크 중단 위험을 확인했습니다.');marketPlans.prepend(label)
+  }
+ }catch(e){showMarketStep('점검 중단',marketReviews.length,marketSelected.size);marketReviews=[];marketLog('점검 중단 · '+e.message)}
+ finally{
+  marketLock(false);marketApply.disabled=!marketReviews.length
+  marketApply.textContent=marketReviews.some(({entry})=>entry.upgrade)?'선택 변경 적용':'선택 항목 일괄 설치'
+  marketProgress.scrollIntoView({block:'nearest'})
+ }
+}
+marketApply.onclick=async()=>{
+ if(marketBusy||!marketReviews.length)return
+ if(marketSelected.has('cilium')&&!$('#marketCniApproval')?.checked){marketLog('CNI 변경 위험을 확인해 주세요.');return}
+ const g=generation
+ marketLock(true)
+ if(taskAvailable&&$('#marketBackground').checked){
+  try{
+   const tickets=[]
+   for(const {plan,body,expires} of marketReviews){
+    const current=Date.now()>=expires?await api(body):plan
+    if(current.before!==plan.before||current.after!==plan.after)throw Error('변경안이 달라졌습니다. 다시 검토하세요.')
+    tickets.push(current.ticket)
+   }
+   await enqueueTasks(tickets)
+   componentsDialog.close()
+  }catch(err){marketLog('작업 등록 실패 · '+err.message);marketReviews=[]}
+  finally{marketLock(false);marketApply.disabled=true}
+  return
+ }
+ let completed=0
+ storeNotice({type:'정보',title:'마켓플레이스 적용 시작',scope:marketReviews.length+'개 릴리스',time:Date.now(),count:1})
+ showMarketStep('적용 중',0,marketReviews.length);marketProgress.scrollIntoView({block:'nearest'})
+ try{
+  for(const {entry,plan,body,expires} of marketReviews){
+   if(g!==generation||!componentsDialog.open)return
+   showMarketStep('적용 중',completed,marketReviews.length,entry.d.name)
+   marketLog('적용 중 '+(completed+1)+'/'+marketReviews.length+' · '+entry.d.name)
+   let target=plan
+   if(Date.now()>=expires){
+    target=await api(body)
+    if(target.before!==plan.before||target.after!==plan.after)throw Error('변경안이 달라졌습니다. 다시 검토하세요.')
+   }
+   if(g!==generation||!componentsDialog.open)return
+   const started=Date.now()
+   const wait=setInterval(()=>marketLog(entry.d.name+' · 서버 응답 대기 '+Math.floor((Date.now()-started)/1000)+'초'),5000)
+   try{await confirmHelm(target.ticket,marketProgress)}finally{clearInterval(wait)}
+   completed++;marketChanged=true;marketSelected.delete(entry.d.key)
+   showMarketStep(completed===marketReviews.length?'적용 완료':'적용 중',completed,marketReviews.length)
+   storeNotice({title:entry.d.name+' 적용 완료',scope:entry.namespace+'/'+entry.release,time:Date.now(),count:1,success:true})
+   marketLog('완료 · '+entry.namespace+'/'+entry.release)
+  }
+  marketLog('전체 적용 완료 · Operator가 관리하는 자원의 준비 상태는 별도 확인하세요.')
+ }catch(e){showMarketStep('적용 중단',completed,marketReviews.length);marketLog('적용 중단 · '+e.message+' · 완료된 릴리스는 유지됩니다.')}
+ finally{
+  marketLock(false);marketReviews=[];marketApply.disabled=true;marketCheck.disabled=!marketSelected.size
+  $('#marketCount').textContent=marketSelected.size+'개 선택'
+  marketPlans.replaceChildren()
+  if(componentsDialog.open)await marketInventory()
+ }
 }
 $('#chartCancel').onclick=()=>$('#chartDialog').close()
 $('#historyClose').onclick=()=>$('#historyDialog').close()
@@ -2159,7 +2810,7 @@ async function refresh(){
     const c=await api({action:'catalog'})
     if(g!==generation)return
     installedCharts.clear()
-    charts=c.charts
+    charts=c.charts;marketPackages=c.market||{};marketMirror=c.mirror
     $('#componentsOpen').disabled=false
     showCharts()
 
@@ -2175,7 +2826,8 @@ async function refresh(){
        installedCharts.get(chart.name).push(b.namespace+'/'+x.name)
       }
       const actions=[button('이력 · 롤백',()=>helmHistory(b))]
-      if(chart)actions.push(button('업그레이드',()=>chartEdit(chart,x.name,b.namespace)))
+      if(marketPackages[x.chartName]&&!(x.chartName==='zot'&&x.chart==='zot-0.1.0'))actions.push(button('업그레이드',async()=>{await openMarket();marketSettings(marketDefinitions.find(d=>d.key===x.chartName),x)}))
+      else if(chart)actions.push(button('업그레이드',()=>chartEdit(chart,x.name,b.namespace)))
       row(b.namespace+' / '+x.name+' · '+x.chart+' · '+x.status+' · #'+x.revision,...actions,button('삭제',()=>compare({...b,action:'uninstall'}),'danger'))
     }
     showCharts()
@@ -3807,11 +4459,9 @@ function reset(){
   $('#componentsOpen').disabled=true
   if(graphicalDialog.open)graphicalDialog.close()
   $('#homeBoard').hidden=!home
-  $('#home').classList.toggle('active',home)
   if(home){$('#homeInventory').replaceChildren();$('#homeEvents').replaceChildren()}
   $('#watchState').hidden=true
   clearTimeout(pollTimer)
-  $('#monitor').classList.toggle('active',monitoring)
   $('#metrics').hidden=!monitoring
   $('#metrics').replaceChildren()
   $('#search').hidden=monitoring
@@ -3828,7 +4478,7 @@ function reset(){
   ns.disabled=!monitoring&&!helm&&globalKinds.has(kind.value)
   $('#nsLabel').hidden=ns.disabled;restoreNamespaceDraft();heading();$('#blank').hidden=true;list.dataset.note='';$('#search').value='';$('#catalog').replaceChildren()
 }
-const diagnosisDialog=$('#diagnosisDialog'),incident=$('#incident')
+const incident=$('#incident')
 const discussions=new Map()
 let diagnosisController,diagnosisLLMRequest
 function adviceFor(reason,phase){
@@ -3848,13 +4498,15 @@ function presentIncident(entry){
  const evidence=$('#evidence'),answers=$('#answers')
  evidence.replaceChildren();answers.replaceChildren()
  const {pod,event,sample}=entry
+ $('#incidentName').textContent=[entry.namespace,event?.kind||'Pod',entry.name].filter(Boolean).join(' / ')
+ $('#incidentAdvice').textContent=adviceFor(event?.reason||'',pod?.phase||'')
  const facts=[]
  if(pod)facts.push('Pod 상태 · '+pod.phase)
  if(event)facts.push([event.reason,event.count+'회',event.time?new Date(event.time).toLocaleString('ko-KR'):''].filter(Boolean).join(' · '))
  if(sample)facts.push('CPU '+(sample.cpu??'—')+' m · 메모리 '+(sample.memory??'—')+' MiB')
  for(const fact of facts){const li=document.createElement('li');li.textContent=fact;evidence.append(li)}
  $('#incidentTarget').hidden=!pod
- $('#incidentTarget').onclick=()=>{diagnosisDialog.close();return run(()=>selectFoundResource('pods',pod.name,pod.namespace))()}
+ $('#incidentTarget').onclick=()=>{exitNoticePage();return run(()=>selectFoundResource('pods',pod.name,pod.namespace))()}
  const key=JSON.stringify([clusterSelect.value,entry.namespace,entry.name,event?.kind,event?.reason])
  const history=discussions.get(key)||[]
  function draw(){
@@ -3908,19 +4560,22 @@ function presentIncident(entry){
  }
 }
 async function diagnose(){
- const space=ns.disabled?'':ns.value.trim()
+ const space=ns.value.trim()
  if(space&&!valid(space))throw Error('네임스페이스를 확인하세요.')
- collapse()
+ exitNoticePage();collapse();closeDrawer()
  diagnosisController?.abort()
  diagnosisController=new AbortController()
  const {signal}=diagnosisController
  const status=$('#diagnosisStatus')
  $('#diagnosisBody').hidden=true
- $('#diagnosisScope').textContent=clusterSelect.selectedOptions[0].textContent+' / '+(space||'전체 네임스페이스')
+ $('#diagnosisScope').textContent=noticeClusterName+' / '+(space||'전체 네임스페이스')+' · 조회 '+new Date().toLocaleString('ko-KR')
+ const stats=$('#diagnosisStats').querySelectorAll('strong')
+ stats.forEach(el=>el.textContent='—')
  status.textContent='Pod 상태와 경고 이벤트 조회 중…'
- diagnosisDialog.showModal()
+ noticeMain.hidden=true;diagnosisPage.hidden=false
+ syncNavigation();window.scrollTo(0,0);$('#diagnosisTitle').focus({preventScroll:true})
  const [pods,monitor]=await Promise.allSettled([getList('pods',space,signal),api({action:'monitor',namespace:space},signal)])
- if(signal.aborted||!diagnosisDialog.open)return
+ if(signal.aborted||diagnosisPage.hidden)return
  const entries=[],issues=[]
  const data=monitor.value
  const errors=[pods.reason?.status,monitor.reason?.status,data?.events?.status,data?.pods?.status]
@@ -3947,19 +4602,40 @@ async function diagnose(){
   if(entry.pod&&data?.pods?.status===200)entry.sample=data.pods.items.find(x=>same(x,entry.pod))
   incident.add(new Option([entry.namespace,entry.name,entry.event?.reason||entry.pod?.phase].filter(Boolean).join(' / ')))
  }
- status.textContent=[...issues,'조회한 경고 '+warnings.length+'건 · Pod '+list.length+'개'].join(' · ')
+ if(pods.status==='fulfilled'){
+  stats[0].textContent=list.length
+  stats[1].textContent=list.filter(p=>p.phase==='Running').length
+  stats[2].textContent=list.filter(p=>['Pending','Failed'].includes(p.phase)).length
+ }
+ if(data?.events?.status===200)stats[3].textContent=warnings.length
+ status.textContent=issues.join(' · ')||(entries.length?'분석 대상을 선택하면 관측 근거와 점검 순서를 확인할 수 있습니다.':'조회된 Pod와 경고 이벤트가 없습니다.')
  if(!entries.length)return
  $('#diagnosisBody').hidden=false
  incident.onchange=()=>presentIncident({...entries[incident.selectedIndex],llm:data?.diagnosisLLM})
  incident.onchange()
 }
-const securityDialog=$('#securityDialog'),securityResults=$('#securityResults')
+const securityResults=$('#securityResults')
 let securityRequest
-$('#securityClose').onclick=()=>securityDialog.close()
-securityDialog.onclose=()=>{securityRequest?.abort();securityResults.replaceChildren()}
+$('#securityClose').onclick=()=>{exitNoticePage();refresh()}
+$('#securityPrint').onclick=()=>window.print()
+let printRows=[]
+window.addEventListener('beforeprint',()=>{
+ if(securityPage.hidden)return
+ printRows=Array.from(securityResults.querySelectorAll(':scope > details:not([hidden]):not([open])'))
+ for(const row of printRows){row.ontoggle=null;row.open=true}
+})
+window.addEventListener('afterprint',()=>{
+ for(const row of printRows){row.open=false;row.ontoggle=row.reviewOnOpen}
+ printRows=[]
+})
 $('#securitySearch').oninput=event=>{
  const query=event.target.value.trim().toLowerCase()
- for(const row of securityResults.children)row.hidden=!row.textContent.toLowerCase().includes(query)
+ let count=0
+ for(const row of securityResults.children){
+  row.hidden=!row.textContent.toLowerCase().includes(query)
+  if(!row.hidden)count++
+ }
+ $('#securityCount').textContent=(query?'검색 «'+query+'» · ':'')+'표시 '+count+' / '+securityResults.childElementCount+'개'
 }
 function securityLine(parent,tag,value){
  const line=document.createElement(tag)
@@ -3967,50 +4643,105 @@ function securityLine(parent,tag,value){
  parent.append(line)
  return line
 }
-bind('securityOpen',async()=>{
+bind('securityOpen',openSecurityReport)
+bind('securityRefresh',openSecurityReport)
+async function openSecurityReport(){
  const namespace=ns.value.trim()
- const scope=namespace||'전체 네임스페이스'
+ const scope=noticeClusterName+' / '+(namespace||'전체 네임스페이스')
  const status=$('#securityStatus')
  securityRequest?.abort()
  securityRequest=new AbortController()
  const {signal}=securityRequest
  securityResults.replaceChildren()
  $('#securitySearch').value=''
- status.textContent=scope+' · Pod 조회 중…'
- securityDialog.showModal()
+ $('#securityContext').textContent=scope+' · 조회 '+new Date().toLocaleString('ko-KR')
+ $('#securityCount').textContent=''
+ const stats=$('#securityStats').querySelectorAll('strong')
+ stats.forEach(el=>el.textContent='—')
+ status.textContent='Pod 조회 중…'
+ const batch=$('#reviewImages'),queue=[],levels=new Map(),affected=new Set()
+ let reviewed=0,latest=''
+ batch.disabled=true
+ closeDrawer();collapse()
+ noticePage.hidden=true;noticeMain.hidden=true;securityPage.hidden=false
+ syncNavigation();window.scrollTo(0,0);$('#securityTitle').focus({preventScroll:true})
  try{
   const result=await api({action:'imagesecurity',namespace},signal)
   if(signal.aborted)return
   const images=Object.entries(result.images).sort(([a],[b])=>a.localeCompare(b))
-  status.textContent=scope+' · 이미지 '+images.length+'개'
+  let risky=0
+  function summarize(){
+   const values=[images.length,reviewed,reviewed?risky:'—',reviewed?affected.size:'—']
+   stats.forEach((el,i)=>el.textContent=values[i])
+   status.textContent=images.length?['미확인 '+(images.length-reviewed)+'개',...Array.from(levels,([k,n])=>k+' '+n+'개'),latest&&'최근 검사 '+latest].filter(Boolean).join(' · '):'사용 중인 이미지가 없습니다.'
+  }
+  summarize()
   for(const [key,image] of images){
    const item=document.createElement('details')
-   securityLine(item,'summary',image.image+' · 컨테이너 '+image.pods.length+'개')
+   const summary=securityLine(item,'summary',image.image+' · 컨테이너 '+image.pods.length+'개')
+   const badge=securityLine(summary,'span',image.digest?'미조회':'다이제스트 없음')
    securityLine(item,'small',image.digest||'이미지 다이제스트 확인 불가')
    securityLine(item,'strong','사용 중인 Pod / 컨테이너')
-   for(const pod of image.pods)securityLine(item,'p',pod)
+   for(const pod of image.pods)securityLine(item,'p',[image.owners?.[pod.split(' · ')[0]],pod].filter(Boolean).join(' → '))
    const report=document.createElement('div')
    item.append(report)
-   item.ontoggle=async()=>{
-    if(!item.open||report.childElementCount)return
-    const state=securityLine(report,'p','Harbor 검사 결과 조회 중…')
+   const review=async()=>{
+    if(signal.aborted||report.childElementCount)return
+    badge.textContent='조회 중'
+    const state=securityLine(report,'p','검사 결과 조회 중…')
     try{
      const data=await api({action:'imagesecurity',namespace,input:key},signal)
      if(signal.aborted)return
-     state.textContent=[data.state,data.scanned,data.items?'취약점 '+data.items.length+'건':''].filter(Boolean).join(' · ')
+     state.textContent=[data.scannerSource,data.state,data.sbomSource,data.sbomState,data.scanned,data.items?'취약점 '+data.items.length+'건':''].filter(Boolean).join(' · ')
+     badge.textContent=data.items?'취약점 '+data.items.length+'건':data.state||'결과 미확인'
+     if(data.items?.some(x=>/^(critical|high)$/i.test(x.severity)))badge.className='risk'
+     if(data.sources?.length>1)securityLine(report,'small',data.sources.join(' / '))
+     if(data.items){
+      reviewed++
+      if(data.scanned&&data.scanned>latest)latest=data.scanned
+      for(const level of new Set(data.items.map(x=>x.severity)))levels.set(level,(levels.get(level)||0)+1)
+      if(data.items.length)for(const pod of image.pods)affected.add(pod.split(' · ')[0])
+      if(data.items.some(x=>/^(critical|high)$/i.test(x.severity)))risky++
+      summarize()
+     }
+     if(data.items?.length)securityLine(report,'p','수정 버전 확인 후 이미지를 재빌드하고 새 digest로 재배포하세요.')
+     if(data.sbom){
+      const save=securityLine(report,'button','SPDX JSON 다운로드')
+      save.onclick=()=>{
+       const a=document.createElement('a')
+       a.href=URL.createObjectURL(new Blob([JSON.stringify(data.sbom,null,2)],{type:'application/json'}))
+       a.download=image.digest.slice(7)+'.spdx.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
+      }
+      const list=securityLine(report,'details','')
+      securityLine(list,'summary','패키지와 라이선스 · '+data.sbom.packages.length+'개')
+      for(const pkg of data.sbom.packages){
+       const license=[pkg.licenseConcluded,pkg.licenseDeclared].find(x=>x&&!['NONE','NOASSERTION'].includes(x))
+       securityLine(list,'p',[pkg.name,pkg.versionInfo,license||'미확인',/AGPL|GPL-|SSPL/.test(license)?'정책 검토':''].filter(Boolean).join(' · '))
+      }
+     }
      for(const entry of data.items||[]){
       securityLine(report,'p',[entry.severity,entry.id,entry.package,entry.version,'수정 버전 '+(entry.fix||'미제공')].join(' · '))
      }
-    }catch(error){if(!signal.aborted)state.textContent=error.message}
+    }catch(error){if(!signal.aborted){badge.textContent='조회 실패';state.textContent=error.message}}
    }
+   item.ontoggle=item.reviewOnOpen=()=>{if(item.open)review()}
+   if(image.digest)queue.push(review)
    securityResults.append(item)
   }
+  $('#securitySearch').dispatchEvent(new Event('input'))
+  batch.disabled=!queue.length
+  batch.onclick=async()=>{
+   batch.disabled=true
+   for(const review of queue.splice(0,10))await review()
+   if(!signal.aborted){batch.disabled=!queue.length;$('#securitySearch').dispatchEvent(new Event('input'))}
+  }
  }catch(error){if(!signal.aborted)status.textContent=scope+' · '+error.message}
-})
+}
 bind('diagnose',diagnose)
 bind('homeDiagnosis',diagnose)
-$('#closeDiagnosis').onclick=()=>diagnosisDialog.close()
-diagnosisDialog.onclose=()=>{diagnosisController?.abort();diagnosisLLMRequest?.abort()}
+bind('diagnosisRefresh',diagnose)
+$('#diagnosisPrint').onclick=()=>window.print()
+bind('closeDiagnosis',()=>{exitNoticePage();return refresh()})
 
 const finder=$('#finderDialog'),finderInput=$('#finderInput'),finderList=$('#finderResults')
 let finderController
@@ -4119,6 +4850,7 @@ function restoreNamespaceDraft(){
  updateNamespaceDraft()
 }
 function applyNamespace(value){
+ closeNsOptions()
  const target=value.trim()
  if(target&&!known.has(target)&&[...known].some(name=>name.startsWith(target))){
   nsDraft.setCustomValidity('목록에서 네임스페이스 이름 전체를 선택하세요.')
@@ -4132,24 +4864,85 @@ function applyNamespace(value){
  }
  if(target===ns.value){restoreNamespaceDraft();return}
  ns.value=target
+ restoreNamespaceDraft()
+ if(!topologyPage.hidden)return openTopology()
+ if(!diagnosisPage.hidden)return diagnose()
+ if(!securityPage.hidden)return openSecurityReport()
  return refresh()
 }
 kind.onchange=run(()=>{home=false;return refresh()})
-nsDraft.oninput=updateNamespaceDraft
-nsDraft.onfocus=()=>{
- const current=generation
- namespaceList().then(data=>{
-  if(current===generation)remember(data.items.map(item=>item.name))
- }).catch(()=>{})
-}
-nsDraft.onkeydown=event=>{
- if(event.isComposing)return
- if(event.key==='Escape')restoreNamespaceDraft()
- if(event.key==='Enter'){
-  event.preventDefault()
-  run(()=>applyNamespace(nsDraft.value))()
+function namespacePicker(nsDraft,nsOptions,currentValue,choose,restore,update,includeAll=false){
+ let nsIndex=-1
+ function closeNsOptions(){
+  nsOptions.hidden=true
+  nsDraft.setAttribute('aria-expanded','false')
+  nsDraft.removeAttribute('aria-activedescendant')
+  nsIndex=-1
  }
+ function showNsOptions(){
+  const q=nsDraft.value.trim().toLowerCase()
+  const names=[...known].sort().filter(name=>q===currentValue()||name.includes(q))
+  if(includeAll&&(!q||q===currentValue()))names.unshift('')
+  const active=nsOptions.children[nsIndex]?.dataset.name
+  nsOptions.replaceChildren()
+  for(const name of names){
+   const item=document.createElement('div')
+   item.id=nsOptions.id+'Choice'+nsOptions.childElementCount
+   item.dataset.name=name
+   item.setAttribute('role','option')
+   item.setAttribute('aria-selected',String(name===currentValue()))
+   item.textContent=name||'전체 네임스페이스'
+   nsOptions.append(item)
+  }
+  if(!names.length)nsOptions.textContent='일치하는 네임스페이스 없음'
+  nsOptions.hidden=false
+  nsDraft.setAttribute('aria-expanded','true')
+  focusNsOption(names.indexOf(active))
+ }
+ function focusNsOption(index){
+  nsOptions.children[nsIndex]?.classList.remove('current')
+  nsIndex=index
+  const item=nsOptions.children[index]
+  if(!item){nsDraft.removeAttribute('aria-activedescendant');return}
+  item.classList.add('current')
+  nsDraft.setAttribute('aria-activedescendant',item.id)
+  item.scrollIntoView({block:'nearest'})
+ }
+ nsOptions.onmousedown=e=>e.preventDefault()
+ nsOptions.onclick=e=>{
+  const name=e.target.dataset.name
+  if(name!==undefined)run(()=>choose(name))()
+ }
+ nsDraft.onblur=closeNsOptions
+ nsDraft.onclick=showNsOptions
+ nsDraft.oninput=()=>{update();nsIndex=-1;showNsOptions()}
+ nsDraft.onfocus=()=>{
+  showNsOptions()
+  const current=generation
+  namespaceList().then(data=>{
+   if(current!==generation)return
+   remember(data.items.map(item=>item.name))
+   if(!nsOptions.hidden)showNsOptions()
+  }).catch(()=>{})
+ }
+ nsDraft.onkeydown=event=>{
+  if(event.isComposing)return
+  if(event.key==='Escape'){event.preventDefault();closeNsOptions();restore();return}
+  if(event.key==='ArrowDown'||event.key==='ArrowUp'){
+   event.preventDefault()
+   if(nsOptions.hidden)showNsOptions()
+   const n=nsOptions.childElementCount
+   if(n)focusNsOption(event.key==='ArrowDown'?(nsIndex+1)%n:nsIndex<=0?n-1:nsIndex-1)
+  }
+  if(event.key==='Enter'){
+   event.preventDefault()
+   const name=nsOptions.children[nsIndex]?.dataset.name??nsDraft.value
+   run(()=>choose(name))()
+  }
+ }
+ return closeNsOptions
 }
+const closeNsOptions=namespacePicker(nsDraft,$('#nsOptions'),()=>ns.value,applyNamespace,restoreNamespaceDraft,updateNamespaceDraft,true)
 bind('nsApply',()=>applyNamespace(nsDraft.value))
 bind('all',()=>applyNamespace(''))
 $('#search').oninput=filter
@@ -4157,11 +4950,11 @@ $('#search').onkeydown=event=>{if(event.key==='Enter'&&!event.isComposing)event.
 $('#kind').form.onsubmit=e=>{e.preventDefault();run(refresh)()}
 
 const navigationAreas=[
- ['운영','M2 10h4l3-6 3 12 3-6h3',['alerts','home','securityOpen','diagnose','topologyOpen','monitor',monitorNav],['알림 관리']],
+ ['운영','M2 10h4l3-6 3 12 3-6h3',['alerts','tasks','home','securityOpen','diagnose','topologyOpen','monitor',monitorNav],['알림 관리']],
  ['리소스','M2 6l8-4 8 4-8 4z M2 6v9l8 4 8-4V6M10 10v9',['resources','studio','discover'],['실행 자원 (Workloads)','네트워크','스토리지','설정 및 Secret','CSI 스냅샷','자동 확장','VPA']],
  ['가상머신 관리','M2 3h16v11H2zM6 18h8m-4-4v4',[],['가상머신','VM 복제','VM 스냅샷·복원','VM 백업']],
- ['배포','M3 16l7-12 7 12zM10 10v10',['helm','registry'],['CI 파이프라인','CI 이벤트','GitOps 배포','GitOps Helm','GitOps 소스']],
- ['클러스터 운영','M2 3h16v6H2zM2 12h16v6H2zM5 6h2M5 15h2',['connectionsButton','localUsersButton','localAccessButton'],['클러스터 관리','사용자 및 권한']],
+ ['배포','M3 16l7-12 7 12zM10 10v10',['helm','marketOpen','registry'],['CI 파이프라인','CI 이벤트','GitOps 배포','GitOps Helm','GitOps 소스']],
+ ['클러스터 운영','M2 3h16v6H2zM2 12h16v6H2zM5 6h2M5 15h2',['teamButton','connectionsButton','localUsersButton','localAccessButton'],['클러스터 관리','사용자 및 권한']],
 ]
 const navigation=$('#nav')
 const submenus=new Map(Array.from(navigation.children,group=>[group.querySelector('summary').textContent,group]))
@@ -4177,6 +4970,11 @@ for(const [label,icon,items,labels] of navigationAreas){
 }
 if($('#examples'))navigation.lastElementChild.append($('#examples'))
 navigation.firstElementChild.open=true
+const navigationObserver=new MutationObserver(syncNavigation)
+for(const id of Object.keys(navigationDialogs)){
+ const dialog=document.getElementById(id)
+ if(dialog)navigationObserver.observe(dialog,{attributes:true,attributeFilter:['open']})
+}
 prepareNavigation()
 ns.value=document.body.dataset.defaultNamespace||''
 remember([ns.value])
@@ -4184,7 +4982,7 @@ kind.value='pods'
 if(localMode&&!portalPath){$('#page').textContent='클러스터 연결';void openConnections()}
 else run(refresh)()
 
-const topologyDialog=$('#topologyDialog'),topologyForm=$('#topologyForm')
+const topologyForm=$('#topologyForm')
 const topologySymbols={Ingress:'⇥',Service:'⇄',Pod:'⬡',PersistentVolumeClaim:'▤',NetworkPolicy:'◇'}
 const topologyRelations={owner:'소유',route:'라우팅 구성',volume:'볼륨 사용',endpoint:'서비스 백엔드'}
 const topologyStates={ready:'준비', 'not-ready':'준비되지 않음',terminating:'종료 중'}
@@ -4230,11 +5028,11 @@ function renderTopologyFlows(data){
 async function pollTopologyFlows(namespace,signal){
  try{
   const data=await api({action:'topologyflows',namespace},signal,{silentProbe:true})
-  if(signal.aborted||!topologyDialog.open)return
+  if(signal.aborted||topologyPage.hidden)return
   renderTopologyFlows(data)
   if(data.connected)topologyFlowTimer=setTimeout(()=>pollTopologyFlows(namespace,signal),2000)
  }catch(err){
-  if(signal.aborted||!topologyDialog.open)return
+  if(signal.aborted||topologyPage.hidden)return
   renderTopologyFlows({connected:false})
   if(err.status!==400&&err.status!==404){
    topologyFlowStatus.textContent=err.message
@@ -4244,26 +5042,42 @@ async function pollTopologyFlows(namespace,signal){
 }
 
 function drawTopology(){
- if(!topologyDialog.open||!topologyData)return
+ if(topologyPage.hidden||!topologyData)return
  const canvas=$('#topologyCanvas'),map=$('#topologyMap'),rect=map.getBoundingClientRect()
- const scale=devicePixelRatio||1
- canvas.style.width=rect.width+'px';canvas.style.height=rect.height+'px'
- canvas.width=Math.ceil(rect.width*scale);canvas.height=Math.ceil(rect.height*scale)
- const ctx=canvas.getContext('2d')
- ctx.scale(scale,scale)
+ canvas.replaceChildren()
+ function shape(tag,attrs){
+  const el=document.createElementNS('http://www.w3.org/2000/svg',tag)
+  for(const [key,value] of Object.entries(attrs))el.setAttribute(key,value)
+  canvas.append(el)
+ }
+ const columns=Array.from(topologyColumns.children)
+ const laneY=(columns[0]?.querySelector('h3')?.getBoundingClientRect().bottom||rect.top)-rect.top+12
+ let bypass=0
+ function connect(x,y,tx,ty,fromColumn,toColumn,color,opacity,trace=false,dropped=false){
+  const direction=Math.sign(toColumn-fromColumn)
+  let d='M'+x+' '+y
+  if(Math.abs(toColumn-fromColumn)>1){
+   const track=laneY+(bypass++%6)*8
+   d+=' H'+(x+direction*22)+' V'+track+' H'+(tx-direction*22)+' V'+ty+' H'+tx
+  }else{
+   const bend=direction?(tx-x)*.55:36
+   d+=' C'+[x+bend,y,tx+(direction?-bend:bend),ty,tx,ty].join(' ')
+  }
+  shape('path',{d,fill:'none',stroke:color,opacity,'stroke-width':trace?3:1.8,'stroke-dasharray':dropped?'5 4':'none',class:trace?'trace':''})
+  shape('circle',{cx:tx,cy:ty,r:3,fill:color,opacity})
+ }
  for(const edge of topologyData.edges){
   const from=topologyNodeElements.get(edge.from)?.getBoundingClientRect(),to=topologyNodeElements.get(edge.to)?.getBoundingClientRect()
   if(!from||!to)continue
   const active=!topologySelected||[edge.from,edge.to].includes(topologySelected)
-  ctx.globalAlpha=active?0.9:0.12
+
   const color=edge.kind==='endpoint'?(edge.state==='ready'?'#198553':'#c06912'):edge.kind==='route'?'#2876bd':'#777a87'
-  ctx.strokeStyle=color;ctx.fillStyle=color;ctx.lineWidth=active?1.8:1
-  const sameColumn=Math.abs(from.left-to.left)<5
-  const x=from.right-rect.left,y=from.top+from.height/2-rect.top
-  const tx=(sameColumn?to.right:to.left)-rect.left,ty=to.top+to.height/2-rect.top
-  const mid=sameColumn?x+10:(x+tx)/2
-  ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(mid,y);ctx.lineTo(mid,ty);ctx.lineTo(tx,ty);ctx.stroke()
-  ctx.beginPath();ctx.arc(tx,ty,2.5,0,Math.PI*2);ctx.fill()
+
+  const a=columns.indexOf(topologyNodeElements.get(edge.from).parentElement)
+  const b=columns.indexOf(topologyNodeElements.get(edge.to).parentElement)
+  const x=(a>b?from.left:from.right)-rect.left,y=from.top+from.height/2-rect.top
+  const tx=(a>=b?to.right:to.left)-rect.left,ty=to.top+to.height/2-rect.top
+  connect(x,y,tx,ty,a,b,color,active ? 0.9 : 0.13,!!topologySelected&&active)
  }
  const origin=$('#topologyIngressOrigin')?.getBoundingClientRect()
  if(origin){
@@ -4274,11 +5088,9 @@ function drawTopology(){
     const offset=verdict==='DROPPED'?5:-5
     const x=origin.right-rect.left,y=origin.top+origin.height/2-rect.top+offset
     const tx=target.left-rect.left,ty=target.top+target.height/2-rect.top+offset
-    ctx.globalAlpha=topologySelected&&topologySelected!==id?0.25:0.95
-    ctx.strokeStyle=verdict==='DROPPED'?'#bf3939':'#198553'
-    ctx.lineWidth=3
-    ctx.setLineDash(verdict==='DROPPED'?[5,4]:[])
-    ctx.beginPath();ctx.moveTo(x,y);ctx.bezierCurveTo(x+40,y,tx-40,ty,tx,ty);ctx.stroke()
+    const dropped=verdict==='DROPPED'
+    connect(x,y,tx,ty,0,columns.indexOf(topologyNodeElements.get(id).parentElement),
+     dropped?'#bf3939':'#198553',topologySelected&&topologySelected!==id ? 0.25 : 0.95,false,dropped)
    }
   }
  }
@@ -4315,14 +5127,43 @@ function renderTopology(data,namespace){
  $('#topologyLinks').replaceChildren();$('#topologyRead').hidden=$('#topologyDetails').hidden=true
  const groups=[
   ['유입·서비스',['Ingress','Service']],
-  ['실행 자원',['Deployment','StatefulSet','DaemonSet','CronJob','Job','ReplicaSet']],
   ['Pods',['Pod']],
+  ['실행 자원',['Deployment','StatefulSet','DaemonSet','CronJob','Job','ReplicaSet']],
   ['스토리지·정책',['PersistentVolumeClaim','NetworkPolicy']],
  ]
+ // Order controllers by their actual owner chain, including generated ReplicaSet names.
+ const parent=new Map(data.edges.filter(e=>e.kind==='owner').map(e=>[e.to,e.from]))
+ const byId=new Map(data.nodes.map(n=>[n.id,n]))
+ const services=data.nodes.filter(n=>n.kind==='Service').sort((a,b)=>a.name.localeCompare(b.name))
+ const rank=new Map(services.map((node,index)=>[node.id,index]))
+ const families=new Map()
+ function order(node){
+  if(families.has(node.id))return families.get(node.id)
+  const id=node.id
+  const path=[node.name],visited=new Set([node.id])
+  while(parent.has(node.id)){
+   node=byId.get(parent.get(node.id))
+   if(!node||visited.has(node.id))break
+   visited.add(node.id);path.unshift(node.name)
+  }
+  const family={root:node.id,path:path.join('/')}
+  families.set(id,family)
+  return family
+ }
+ const priorities=new Map()
+ for(const edge of data.edges){
+  if(edge.kind!=='endpoint'||!rank.has(edge.from)||!byId.has(edge.to))continue
+  const {root}=order(byId.get(edge.to))
+  priorities.set(root,Math.min(priorities.get(root)??services.length,rank.get(edge.from)))
+ }
+ function compareNodes(a,b){
+  const x=order(a),y=order(b)
+  return (priorities.get(x.root)??services.length)-(priorities.get(y.root)??services.length)||x.path.localeCompare(y.path)
+ }
  topologyColumns.replaceChildren(...groups.map(([title,kinds])=>{
   const column=document.createElement('div');column.className='topology-column'
   const heading=document.createElement('h3');heading.textContent=title;column.append(heading)
-  const nodes=data.nodes.filter(node=>kinds.includes(node.kind))
+  const nodes=data.nodes.filter(node=>kinds.includes(node.kind)).sort(compareNodes)
   if(!nodes.length)column.append(textElement('small','표시할 자원 없음'))
   for(const node of nodes){
    const card=document.createElement('button');card.type='button';card.className='topology-node'
@@ -4336,12 +5177,20 @@ function renderTopology(data,namespace){
  }))
  requestAnimationFrame(drawTopology)
 }
+let mappedNamespace=''
+const closeTopologyOptions=namespacePicker(topologyNamespace,$('#topologyOptions'),()=>mappedNamespace,name=>{
+ topologyNamespace.value=name
+ return loadTopology()
+},()=>{topologyNamespace.value=mappedNamespace},()=>{})
 async function loadTopology(){
+ closeTopologyOptions()
  const namespace=topologyNamespace.value.trim()
+ mappedNamespace=valid(namespace)?namespace:''
+ $('#topologyScope').textContent=noticeClusterName+' / '+(mappedNamespace||'네임스페이스 선택')
  const issuePanel=$('#topologyIssues');issuePanel.hidden=true;issuePanel.open=false
  topologyRequest?.abort();topologyDetailRequest?.abort();clearTimeout(topologyFlowTimer)
  renderTopologyFlows({connected:false})
- topologyData=null;topologyColumns.replaceChildren();$('#topologyCanvas').width=0
+ topologyData=null;topologyColumns.replaceChildren();$('#topologyCanvas').replaceChildren()
  $('#topologyLinks').replaceChildren();$('#topologyRead').hidden=$('#topologyDetails').hidden=true
  $('#topologySelection').textContent='자원을 선택하면 연결을 확인할 수 있습니다'
  if(!valid(namespace)){topologyStatus.textContent='네임스페이스를 지정하세요.';return}
@@ -4349,7 +5198,7 @@ async function loadTopology(){
  topologyStatus.textContent='조회 중…'
  try{
   const data=await api({action:'topology',namespace},controller.signal,{inlineForbidden:true})
-  if(controller.signal.aborted||!topologyDialog.open)return
+  if(controller.signal.aborted||topologyPage.hidden)return
   renderTopology(data,namespace)
   void pollTopologyFlows(namespace,controller.signal)
   const issues=data.issues.map(i=>i.kind+' '+(i.partial?'일부':i.status===403?'권한 없음':i.status===404?'API 없음':'조회 실패'))
@@ -4367,15 +5216,20 @@ for(const shortcut of $('#homeMapRoutes').querySelectorAll('[data-kind]')){
  shortcut.onclick=run(()=>{kind.value=shortcut.dataset.kind;mode(false);return refresh()})
 }
 function openTopology(){
- topologyNamespace.value=ns.disabled?'':ns.value.trim()
- topologyDialog.showModal()
+ exitNoticePage();closeDrawer();collapse()
+ topologyNamespace.value=ns.value.trim()
+ noticeMain.hidden=true;topologyPage.hidden=false
+ syncNavigation();window.scrollTo(0,0);$('#topologyTitle').focus({preventScroll:true})
  return loadTopology()
 }
 bind('topologyOpen',openTopology)
 bind('homeTopology',openTopology)
 topologyForm.onsubmit=event=>{event.preventDefault();void loadTopology()}
-$('#topologyClose').onclick=()=>topologyDialog.close()
-topologyDialog.addEventListener('close',()=>{topologyRequest?.abort();topologyDetailRequest?.abort();clearTimeout(topologyFlowTimer)})
+const expandMap=$('#topologyExpand')
+expandMap.hidden=!document.fullscreenEnabled
+expandMap.onclick=run(()=>document.fullscreenElement?document.exitFullscreen():topologyPage.requestFullscreen())
+document.addEventListener('fullscreenchange',()=>{expandMap.textContent=document.fullscreenElement?'전체 화면 종료':'전체 화면'})
+bind('topologyClose',()=>{exitNoticePage();return refresh()})
 new ResizeObserver(drawTopology).observe($('#topologyMap'))
 
 if(passwordMode){
@@ -4386,8 +5240,10 @@ if(passwordMode){
   const {current,clusters,admin,username}=await res.json()
   open.hidden=!admin
   clusterSelect.replaceChildren(...clusters.map(key=>new Option(key,key)))
+  noticeClusterName=noticeClusterId=current
+  renderAlerts()
   clusterSelect.value=current;clusterSelect.disabled=clusters.length<2
-  clusterSelect.onchange=()=>location.assign(clusterSelect.value==='primary'?'/console/':'/console/clusters/'+encodeURIComponent(clusterSelect.value)+'/')
+  clusterSelect.onchange=()=>switchCluster(clusterSelect.value==='primary'?'/console/':'/console/clusters/'+encodeURIComponent(clusterSelect.value)+'/')
   accountButton.title=username
   bindAccess(admin,username,current)
  }).catch(()=>{clusterSelect.title='클러스터 연결 정보를 읽지 못했습니다.'})
@@ -4613,4 +5469,95 @@ function bindAccess(admin,username,current){
  modal.addEventListener('close',()=>{panel.open=false;clearFactor();if(done)location.assign('/login')})
  $('#refreshSessions').onclick=refresh
  $('#accessClose').onclick=()=>{clearFactor();modal.close()}
+}
+
+if(portalPath){
+ const button=$('#teamButton'), dialog=$('#teamDialog'), main=$('#teamContent'), status=$('#teamStatus')
+ const element=(tag,text)=>{const node=document.createElement(tag);node.textContent=text;return node}
+ const input=(label,type='text')=>{
+   const node=element('input','')
+   node.placeholder=label
+   node.setAttribute('aria-label',label)
+   node.type=type
+   node.required=true
+   return node
+ }
+ const select=(label,items)=>{
+   const node=element('select','')
+   node.setAttribute('aria-label',label)
+   node.required=true
+   node.add(new Option(label,''))
+   for(const [key,name] of items)node.add(new Option(name,key))
+   return node
+ }
+ let revision
+ async function update(op,fields={}){
+   status.textContent='확인 중…'
+   main.inert=true
+   try{
+     const data=await api({action:'team',op,revision,...fields})
+     main.replaceChildren()
+     status.textContent=''
+     if(!data.owner){status.textContent='클러스터 소유자만 관리할 수 있습니다.';return}
+     revision=data.revision
+     const section=title=>main.append(element('h3',title))
+     function line(text,controls,action,submit){
+       const form=element('form','')
+       form.append(element('span',text),...controls,element('button',action))
+       form.onsubmit=e=>{e.preventDefault();submit()}
+       main.append(form)
+     }
+     section('터미널랩 사용자 초대')
+     main.append(element('p','프로젝트 접근 권한이 있는 사용자 번호를 확인하세요. 아래 주소를 직접 전달하면 해당 계정만 수락할 수 있습니다. 초대 기한은 발급 시점부터, 접근 기간은 수락 시점부터 계산합니다. 수락 후 기간 변경 시 변경 시점부터 다시 계산합니다.'))
+     const address=input('초대 주소')
+     address.readOnly=true
+     address.value=location.origin+location.pathname
+     address.onclick=()=>address.select()
+     main.append(address)
+     const id=input('사용자 번호','number')
+     const durations=[['day','하루'],['week','일주일'],['month','한 달'],['year','1년'],['unlimited','무제한']]
+     function duration(label,value){
+       const field=select(label,durations)
+       field.value=value
+       const wrap=element('label',label+' ')
+       wrap.append(field)
+       return {field,wrap}
+     }
+     const period=duration('초대 만료 기간','day'),access=duration('클러스터 접근 기간','day')
+     line('',[id,period.wrap,access.wrap],'초대',()=>update('invite',{user:Number(id.value),period:period.field.value,accessPeriod:access.field.value}))
+     const current=u=>!u.revoked&&(u.active?u.accessUntil==null||u.accessUntil>Date.now():u.until===null||u.until>Date.now())
+     const deadline=end=>end==null?'무제한':new Date(end).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'})+' KST 만료'
+     const users=data.users.filter(u=>u.active&&current(u))
+     const names=new Map()
+     for(const u of data.users){
+       names.set(u.key,'사용자 #'+u.id)
+       const state=u.active?(current(u)?'접근 중 · '+deadline(u.accessUntil):'접근 만료'):(current(u)?'수락 대기 · '+deadline(u.until):'초대 만료')
+       line('#'+u.id+' · '+state,[],u.active?'접근 해제':'초대 취소',()=>update('remove',{user:u.id}))
+       if(current(u)){
+         const edit=duration('접근 기간',u.accessPeriod??'unlimited')
+         line('#'+u.id,[edit.wrap],'기간 변경',()=>update('duration',{user:u.id,accessPeriod:edit.field.value}))
+       }
+     }
+     section('그룹 관리')
+     const name=input('그룹 이름')
+     line('',[name],'그룹 생성',()=>update('group',{name:name.value.trim()}))
+     for(const g of data.groups){
+       names.set(g.key,'그룹 '+g.name)
+       line(g.name+' · '+g.members.length+'명',[],'그룹 삭제',()=>update('remove',{group:g.key}))
+       for(const user of g.members)line(g.name+' / #'+user,[],'그룹에서 제외',()=>update('leave',{group:g.key,user}))
+       const member=select('사용자',users.filter(u=>!g.members.includes(u.id)).map(u=>[u.id,'#'+u.id]))
+       if(member.options.length>1)line(g.name,[member],'구성원 추가',()=>update('join',{group:g.key,user:Number(member.value)}))
+     }
+     section('네임스페이스 권한')
+     main.append(element('p','이 화면에서 부여한 역할만 표시합니다. 편집은 Secret 접근 및 Pod 실행을 허용할 수 있습니다.'))
+     const target=select('사용자 또는 그룹',[...users,...data.groups].map(v=>[v.key,names.get(v.key)]))
+     const namespace=input('네임스페이스'),role=select('역할',[['view','조회'],['edit','편집']])
+     line('',[target,namespace,role],'권한 부여',()=>update('grant',{target:target.value,namespace:namespace.value.trim(),role:role.value}))
+     for(const b of data.bindings)line(names.get(b.target)+' / '+b.namespace+' / '+b.role,[],'회수',()=>update('revoke',{binding:b.name}))
+   }catch(e){status.textContent=e.message}
+   finally{main.inert=false}
+ }
+ button.hidden=false
+ button.onclick=()=>{main.replaceChildren();dialog.showModal();update('read')}
+ $('#teamClose').onclick=()=>dialog.close()
 }

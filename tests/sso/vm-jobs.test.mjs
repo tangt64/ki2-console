@@ -589,7 +589,9 @@ test('화면 설정 저장과 복원, 모바일 메뉴와 범위 선택기 배�
   await page.waitForFunction(small=>!!document.querySelector('#sidebar #audit')===small,width<=520)
   const cluster=await page.locator('#clusterSelect').boundingBox()
   const ns=await page.locator('#ns').boundingBox()
-  assert.ok(Math.abs(cluster.y-ns.y)<3&&cluster.x+cluster.width<ns.x,'선택기 배치 '+width)
+  assert.ok(width<=640
+   ? cluster.y+cluster.height<=ns.y&&Math.abs(cluster.x-ns.x)<3
+   : Math.abs(cluster.y-ns.y)<3&&cluster.x+cluster.width<ns.x,'선택기 배치 '+width)
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'가로 넘침 '+width)
   if(width===390){
    await page.locator('#toggle').click()
@@ -617,7 +619,9 @@ test('장애 분석은 동명 Pod와 경고를 범위별로 구분하고 질문�
   }})
  })
  await page.locator('#homeDiagnosis').click()
- const dialog=page.locator('#diagnosisDialog')
+ const dialog=page.locator('section#diagnosisPage')
+ assert.equal(await page.locator('#sidebar button.active').getAttribute('id'),'diagnose')
+ assert.ok(await page.locator('main').isHidden())
  await dialog.getByText('CPU 11 m · 메모리 41 MiB',{exact:true}).waitFor()
  let sent=false
  page.on('request',req=>{if(req.postData()?.includes('검증질문'))sent=true})
@@ -1081,7 +1085,7 @@ test('PVC 폼은 스토리지 확장과 파일시스템 대기 상태를 구분�
   return route.fulfill({json:{access:200,capacity:{phase:'Bound',requested:'64Mi',actual:'32Mi',class:'csi',expand:true,conditions:['Resizing','FileSystemResizePending']}}})
  })
  await openArea(page,'리소스')
- await page.getByText('스토리지',{exact:true}).click()
+ await page.locator('#nav').getByText('스토리지',{exact:true}).click()
  await page.getByRole('button',{name:'PersistentVolumeClaims',exact:true}).click()
  await page.locator('#items li').filter({hasText:'platform-data'}).getByRole('button',{name:'용량 확장',exact:true}).click()
  const status=page.locator('#pvcResizeStatus')
@@ -1339,7 +1343,7 @@ test('PVC 스냅샷의 생성과 준비 상태에서 새 PVC 복원을 검토한
   return route.continue()
  })
  await openArea(page,'리소스')
- await page.getByText('스토리지',{exact:true}).click()
+ await page.locator('#nav').getByText('스토리지',{exact:true}).click()
  await page.getByRole('button',{name:'PersistentVolumeClaims',exact:true}).click()
  const pvc=page.locator('#items li').filter({hasText:'platform-data'})
  await pvc.getByRole('button',{name:'스냅샷 생성'}).click()
@@ -1431,7 +1435,8 @@ test('네임스페이스 토폴로지는 백엔드 상태와 부분 권한을 �
    issues:[{kind:'NetworkPolicy',status:403}]}})
  })
  await page.getByRole('button',{name:'자원 토폴로지',exact:true}).click()
- const dialog=page.getByRole('dialog',{name:'자원 토폴로지'})
+ const dialog=page.getByRole('region',{name:'자원 토폴로지'})
+ assert.equal(await page.locator('#sidebar button.active').getAttribute('id'),'topologyOpen')
  await dialog.getByRole('status').getByText('네임스페이스를 지정하세요.').waitFor()
  await dialog.getByLabel('네임스페이스').fill('platform')
  await dialog.getByRole('button',{name:'조회 · 새로고침'}).click()
@@ -1457,7 +1462,8 @@ test('토폴로지는 Hubble 전달·차단 결과를 새로고침 없이 표시
   return route.continue()
  })
  await page.getByRole('button',{name:'자원 토폴로지',exact:true}).click()
- const dialog=page.getByRole('dialog',{name:'자원 토폴로지'})
+ const dialog=page.getByRole('region',{name:'자원 토폴로지'})
+ assert.equal(await page.locator('#sidebar button.active').getAttribute('id'),'topologyOpen')
  await dialog.getByLabel('네임스페이스').fill('platform')
  await dialog.getByRole('button',{name:'조회 · 새로고침'}).click()
  await dialog.getByText(/관측된 흐름 없음/).waitFor()
@@ -1556,7 +1562,19 @@ test('보안 점검은 이미지별 Pod와 CVE를 연결하고 Helm 카드 높�
  await page.getByText(/registry.example\/demo\/web/).click()
  await page.getByText(/CVE-EXAMPLE/).waitFor()
  await page.getByText('platform/web · app').waitFor()
+ assert.equal(await page.locator('section#securityPage:visible').count(),1)
+ assert.equal(await page.locator('#sidebar button.active').getAttribute('id'),'securityOpen')
+ assert.deepEqual(await page.locator('#securityStats strong').allTextContents(),['1','1','1','1'])
+ await page.locator('#securityResults summary').first().click()
+ await page.emulateMedia({media:'print'})
+ await page.evaluate(()=>window.dispatchEvent(new Event('beforeprint')))
+ assert.ok(await page.getByText(/CVE-EXAMPLE/).isVisible())
+ assert.ok(await page.locator('#sidebar').isHidden())
+ await page.evaluate(()=>window.dispatchEvent(new Event('afterprint')))
+ await page.emulateMedia({media:'screen'})
+ assert.ok(await page.getByText(/CVE-EXAMPLE/).isHidden())
  await page.locator('#securityClose').click()
+ assert.ok(await page.locator('main').isVisible())
  await openArea(page,'배포')
  await page.locator('#helm').click()
  await page.locator('#catalog button').first().waitFor()
@@ -1654,4 +1672,108 @@ test('독립 설치 사용자·그룹 관리와 클러스터 선택',async t=>{
  assert.equal(await page.locator('#factorValue').textContent(),'')
  await page.selectOption('#clusterSelect','lab')
  await page.waitForURL('**/console/clusters/lab/')
+})
+
+test('기본 패키지는 Metrics Server를 kube-system에 계획하고 기존 Deployment는 제외한다',async t=>{
+ const page=await localPage(t)
+ const market=JSON.parse(await (await import('node:fs/promises')).readFile('cmd/api/market.json','utf8'))
+ const plans=[]
+ let installed=false
+ await page.route('**/api/operations',route=>{
+  const b=route.request().postDataJSON()
+  const send=json=>route.fulfill({json})
+  if(b.action==='catalog')return send({charts:[],market})
+  if(b.action==='releases')return send({items:['flux','tekton','gitea','zot'].map(chartName=>({chartName,status:'deployed',name:chartName,namespace:'test'}))})
+  if(b.action==='list')return send({items:installed?[{name:'metrics-server',namespace:'kube-system'}]:[]})
+  if(b.action==='install'){plans.push(b);return send({ticket:b.chart,after:'sample'})}
+  return route.fallback()
+ })
+ await openArea(page,'배포')
+ await page.click('#marketOpen')
+ await page.click('#kitOpen')
+ assert.match(await page.innerText('#kitSummary'),/Metrics Server .kube-system/)
+ await page.click('#kitForm [type=submit]')
+ await page.locator('#marketApply:enabled').waitFor()
+ assert.deepEqual(plans.map(p=>[p.chart,p.namespace]),[[market['metrics-server'][0].id,'kube-system']])
+ installed=true
+ await page.keyboard.press('Escape')
+ await page.click('#marketOpen')
+ await page.click('#kitOpen')
+ assert.ok(await page.isDisabled('#kitForm [type=submit]'))
+ assert.match(await page.innerText('#kitSummary'),/기존 설치 제외 · metrics-server/)
+})
+
+test('마켓플레이스 두 항목의 변경안을 먼저 확인하고 순차 적용한다',{timeout:45000},async t=>{
+ const page=await localPage(t)
+ const market=JSON.parse(await (await import('node:fs/promises')).readFile('cmd/api/market.json','utf8'))
+ const plans=[],confirmed=[]
+ await page.route('**/api/operations',route=>{
+  const b=route.request().postDataJSON()
+  const send=json=>route.fulfill({json})
+  if(b.action==='catalog')return send({charts:[],market})
+  if(['releases','list'].includes(b.action))return send({items:[]})
+  if(b.action==='install'){plans.push(b.chart);return send({ticket:b.chart,after:'sample'})}
+  if(b.action==='confirm'){confirmed.push(b.ticket);return send({ok:true})}
+  return route.fallback()
+ })
+ await openArea(page,'배포')
+ await page.click('#marketOpen')
+ for(const name of ['Flux','Tekton']){
+  await page.locator('#componentsList').getByRole('listitem').filter({hasText:name}).getByRole('button',{name:'설정',exact:true}).click()
+  await page.click('#marketForm [type=submit]')
+ }
+ await page.click('#marketCheck')
+ await page.locator('#marketApply:enabled').waitFor()
+ assert.deepEqual(plans,[market.flux[0].id,market.tekton[0].id])
+ assert.deepEqual(confirmed,[])
+ await page.click('#marketApply')
+ await page.locator('#marketProgress').filter({hasText:'전체 적용 완료'}).waitFor()
+ assert.deepEqual(confirmed,plans)
+ await page.setViewportSize({width:390,height:810})
+ assert.ok(await page.locator('#componentsDialog').evaluate(e=>e.scrollWidth<=e.clientWidth+1))
+})
+
+test('백그라운드 설치는 승인한 차트만 작업 센터로 넘기고 새로고침 후 로그를 복원한다',async t=>{
+ const page=await localPage(t)
+ const market=JSON.parse(await (await import('node:fs/promises')).readFile('cmd/api/market.json','utf8'))
+ const jobs=[],tickets=[]
+ await page.route(page.url(),async route=>{
+  const res=await route.fetch()
+  await route.fulfill({response:res,body:(await res.text()).replace('Console · DEV','Console · DEV 실연결')})
+ })
+ await page.route('**/api/operations',route=>{
+  const b=route.request().postDataJSON()
+  const send=json=>route.fulfill({json})
+  if(b.action==='helmtasks'){
+   const cmd=JSON.parse(b.input)
+   if(cmd.op==='start'){
+    tickets.push(...cmd.tickets)
+    jobs.push({ID:'task1',Started:Date.now(),State:'running',Done:0,Releases:['flux-system/flux']})
+    return send({id:'task1'})
+   }
+   if(cmd.op==='logs')return send({lines:['Helm SDK · creating resource(s)']})
+   return send({items:jobs})
+  }
+  if(b.action==='catalog')return send({charts:[],market})
+  if(['releases','list'].includes(b.action))return send({items:[]})
+  if(b.action==='install')return send({ticket:'approved-flux',after:'example'})
+  return route.fallback()
+ })
+ await page.reload()
+ await openArea(page,'배포')
+ await page.click('#marketOpen')
+ await page.locator('#componentsList li').filter({hasText:'Flux'}).first().getByRole('button',{name:'설정',exact:true}).click()
+ await page.click('#marketForm [type=submit]')
+ await page.click('#marketCheck')
+ await page.check('#marketBackground',{timeout:5000})
+ await page.click('#marketApply')
+ await page.locator('#taskRows').filter({hasText:'진행 중'}).waitFor({timeout:5000})
+ assert.deepEqual(tickets,['approved-flux'])
+ jobs[0].State='done';jobs[0].Done=1
+ await page.reload()
+ await page.click('#taskBell')
+ await page.click('#taskFull')
+ await page.locator('#taskLog').filter({hasText:'Helm SDK'}).waitFor()
+ assert.match(await page.innerText('#taskRows'),/완료 · 1\/1/)
+ assert.equal(await page.locator('#sidebar button.active').getAttribute('id'),'tasks')
 })

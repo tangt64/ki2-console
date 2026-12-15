@@ -4,14 +4,14 @@ import {isAbsolute} from 'node:path'
 import {createInterface} from 'node:readline'
 import {createHash} from 'node:crypto'
 
-const goActions=new Set(['exec','log','vmconsole','vmvnc','searchlogs','runpods','snapshotschedules','topology','topologyflows','servicebackends','pvcpods','pvcbrowse','secretmetadata','secretcreate','secretrotate','secretdelete','permissions','namespacerules','registry','registrytags','registrydetail','imagesecurity','pipelineplan','repositorycharts','monitor','diagnose-pod','watch','catalog','releases','history','install','upgrade','helmRollback','uninstall','create','read','update','apply','delete','list','discover','template','audit','restart','scale','rollback','revisions'])
+const goActions=new Set(['exec','log','vmconsole','vmvnc','searchlogs','runpods','snapshotschedules','topology','topologyflows','servicebackends','pvcpods','pvcbrowse','secretmetadata','secretcreate','secretrotate','secretdelete','permissions','namespacerules','registry','registrytags','registrydetail','imagesecurity','pipelineplan','repositorycharts','monitor','diagnose-pod','watch','catalog','releases','history','install','upgrade','helmRollback','uninstall','create','read','update','apply','delete','list','discover','template','audit','notifications','restart','scale','rollback','revisions'])
 export function usesGo(body){
  if(body?.action==='poll'||body?.action==='close')return typeof body.id==='string'&&(body.id.startsWith('go-log-')||body.id.startsWith('go-exec-')||body.id.startsWith('go-vmconsole-')||body.id.startsWith('go-vmvnc-'))
  return goActions.has(body?.action)||(body?.action==='confirm'&&String(body.ticket).startsWith('go-'))
 }
 
 const workerSettings=[
- 'PATH','KI2_STATE_FILE','KI2_HARBOR_HOST','KI2_HARBOR_PROJECT','KI2_HARBOR_AUTH_FILE','KI2_HELM_DRIVER','KI2_CLUSTER_SETTINGS','KI2_CLUSTER_DOMAIN','KI2_PVC_INSPECTOR_IMAGE',
+ 'PATH','KI2_MARKET_MIRROR','KI2_STATE_FILE','KI2_REPORT_DIR','KI2_REPORT_HOST','KI2_REPORT_PROJECT','KI2_OCI_HOST','KI2_OCI_URL','KI2_OCI_PROJECT','KI2_OCI_AUTH_FILE','KI2_HARBOR_HOST','KI2_HARBOR_PROJECT','KI2_HARBOR_AUTH_FILE','KI2_HELM_DRIVER','KI2_CLUSTER_SETTINGS','KI2_CLUSTER_DOMAIN','KI2_PVC_INSPECTOR_IMAGE',
  'KI2_PROMETHEUS_NAMESPACE','KI2_PROMETHEUS_SERVICE','KI2_PROMETHEUS_PORT_NAME','KI2_GRAFANA_DASHBOARD_URL',
  'KI2_LOKI_NAMESPACE','KI2_LOKI_SERVICE','KI2_ZOT_NAMESPACE','KI2_ZOT_SERVICE','KI2_ZOT_PORT',
  'KI2_HELM_OCI_CATALOG','KI2_HELM_OCI_AUTH_FILE','KI2_HELM_METALLB_ENABLED',
@@ -42,30 +42,31 @@ export function operationsWorker(binary,watch=false,isolatedDiagnosis=false){
    try{
     const data=JSON.parse(line)
     if(!queue.length||!Array.isArray(data)||!Number.isInteger(data[0]))throw Error()
+    if(data[0]===102){queue[0].onLog?.(data[1].log);return}
     const pending=queue.shift();clearTimeout(pending.timer);pending.resolve(data)
    }catch{stop(worker)}
   })
   return worker
  }
- function run(conn,userID,actor,body,groups=[]){
+ function run(conn,userID,actor,body,groups=[],accessUntil,lease,onLog){
   if(!Number.isSafeInteger(userID)||userID<1||!actor||!usesGo(body)||Object.keys(body).some(k=>k!==k.toLowerCase()))throw Error('Invalid operation')
   if(!isolatedDiagnosis&&body.action==='diagnose-pod'){
    if(diagnoses>=2)return Promise.resolve([429,{error:'다른 LLM 질의가 진행 중입니다. 잠시 후 다시 시도하세요.'}])
    const one=operationsWorker(binary,false,true);diagnoses++
-   return Promise.resolve().then(()=>one.run(conn,userID,actor,body,groups)).finally(()=>{diagnoses--;one.close()})
+   return Promise.resolve().then(()=>one.run(conn,userID,actor,body,groups,accessUntil)).finally(()=>{diagnoses--;one.close()})
   }
   if(!watch&&body.action==='watch'){
    if(watchers>=12)throw Error('Watch busy')
    const one=operationsWorker(binary,true);watchers++
-   return one.run(conn,userID,actor,body,groups).finally(()=>{watchers--;one.close()})
+   return one.run(conn,userID,actor,body,groups,accessUntil).finally(()=>{watchers--;one.close()})
   }
   const payload=JSON.stringify({server:conn.server.origin,ca:conn.ca.toString('base64'),cert:conn.cert.toString('base64'),key:conn.key.toString('base64'),
-   userID,groups,actor:createHash('sha256').update(actor).digest('hex'),body})
+   userID,groups,accessUntil,lease,actor:createHash('sha256').update(actor).digest('hex'),body})
   if(Buffer.byteLength(payload)>=2**21||queue.length>=16)throw Error('Go worker busy')
   const worker=child||start()
   return new Promise((resolve,reject)=>{
    const timer=setTimeout(()=>stop(worker),230000)
-   queue.push({resolve,reject,timer})
+   queue.push({resolve,reject,timer,onLog})
    worker.stdin.write(payload+'\n')
   })
  }

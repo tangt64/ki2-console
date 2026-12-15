@@ -299,7 +299,20 @@ func standaloneLogin(dir, publicOrigin, tokenFile string, next http.Handler, pri
 			return
 		}
 		r.Header.Set("Authorization", "Bearer "+strings.TrimSpace(string(token)))
-		console.ServeHTTP(w, r)
+		identity, impersonated := r.Context().Value(localIdentityKey{}).(localIdentity)
+		guard := func() bool {
+			current, err := accounts.account(principal.Name)
+			if err != nil || current.Disabled || current.ID != principal.ID || current.Version != principal.Version || current.Admin != principal.Admin {
+				return false
+			}
+			if !impersonated {
+				return true
+			}
+			now, err := accounts.identity(current)
+			return err == nil && identity.key() == now.key()
+		}
+		taskCtx := context.WithValue(r.Context(), taskGuard{}, guard)
+		console.ServeHTTP(w, r.WithContext(context.WithValue(taskCtx, noticePrincipal{}, fmt.Sprintf("account:%d", principal.ID))))
 	}), nil
 }
 

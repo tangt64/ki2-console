@@ -69,7 +69,7 @@ func (g getter) ToRawKubeConfigLoader() clientcmd.ClientConfig {
 	c := g.cfg
 	return clientcmd.NewNonInteractiveClientConfig(api.Config{CurrentContext: "ki2", Clusters: map[string]*api.Cluster{"cluster": {Server: c.Host, CertificateAuthorityData: c.CAData}}, AuthInfos: map[string]*api.AuthInfo{"actor": {Token: c.BearerToken, ClientCertificateData: c.CertData, ClientKeyData: c.KeyData, Impersonate: c.Impersonate.UserName, ImpersonateGroups: c.Impersonate.Groups}}, Contexts: map[string]*api.Context{"ki2": {Cluster: "cluster", AuthInfo: "actor", Namespace: g.ns}}}, "ki2", &clientcmd.ConfigOverrides{}, nil)
 }
-func sdk(cfg *rest.Config, ns string) (*action.Configuration, error) {
+func sdk(cfg *rest.Config, ns string, outputs ...*helmOutput) (*action.Configuration, error) {
 	if cfg == nil || !origin(cfg.Host) || (ns != "" && !namespaces.MatchString(ns)) {
 		return nil, errors.New("invalid target")
 	}
@@ -80,6 +80,11 @@ func sdk(cfg *rest.Config, ns string) (*action.Configuration, error) {
 		return nil, errors.New("invalid driver")
 	}
 	a := action.NewConfiguration()
+	if len(outputs) > 0 && outputs[0] != nil {
+		h := outputs[0]
+		a = action.NewConfiguration(action.ConfigurationSetLogger(h))
+		c.Wrap(func(next http.RoundTripper) http.RoundTripper { return helmTransport{next, h} })
+	}
 	return a, a.Init(getter{c, ns}, ns, driverName)
 }
 
@@ -195,6 +200,9 @@ func catalogDir() string { return env("KI2_CATALOG_DIR", "server/catalog") }
 func loadChart(ctx context.Context, id string) (chart.Charter, error) {
 	if !namespaces.MatchString(id) {
 		return nil, errors.New("chart id")
+	}
+	if key, item, ok := marketFind(id); ok {
+		return loadMarket(ctx, key, item)
 	}
 	path := filepath.Join(catalogDir(), id)
 	err := filepath.WalkDir(path, func(_ string, d os.DirEntry, e error) error {
@@ -330,7 +338,7 @@ func catalog(ctx context.Context) (int, obj) {
 			out = append(out, entry)
 		}
 	}
-	return 200, obj{"charts": out}
+	return 200, obj{"charts": out, "market": marketIndex, "mirror": os.Getenv("KI2_MARKET_MIRROR") != ""}
 }
 func helmAction(s string) bool {
 	switch s {
@@ -367,7 +375,7 @@ func releaseInfo(a *action.Configuration, b input) (int, obj) {
 		}
 		out = append(out, obj{"namespace": r.Namespace(), "chartName": c.Name(), "name": r.Name(), "revision": r.Version(), "status": r.Status(), "chart": fmt.Sprint(c.Name(), "-", c.MetadataAsMap()["Version"])})
 	}
-	return 200, obj{"items": out}
+	return 200, obj{"items": out, "truncated": b.Action == "releases" && len(rows) >= 1000}
 }
 func uninstallAction(a *action.Configuration) *action.Uninstall {
 	u := action.NewUninstall(a)
@@ -502,7 +510,8 @@ func deployChart(ctx context.Context, a *action.Configuration, b input, ch chart
 		i := action.NewInstall(a)
 		i.Namespace = b.Namespace
 		i.ReleaseName = b.Name
-		i.CreateNamespace = bootstrap
+		_, _, market := marketFind(b.Chart)
+		i.CreateNamespace = bootstrap || market
 		i.RollbackOnFailure = bootstrap
 		i.WaitStrategy = helmkube.LegacyStrategy
 		i.Timeout = 3 * time.Minute
@@ -536,13 +545,16 @@ func (e *engine) helm(ctx context.Context, actor string, b input, approved *chan
 		return upstream(400)
 	}
 	cfg, _ := ctx.Value(sdkKey{}).(*rest.Config)
-	a, err := sdk(cfg, b.Namespace)
+	h, _ := ctx.Value(helmOutputKey{}).(*helmOutput)
+	a, err := sdk(cfg, b.Namespace, h)
 	if err != nil {
 		return upstream(502)
 	}
 	if b.Action == "releases" || b.Action == "history" {
 		return releaseInfo(a, b)
 	}
+	var storage string
+	var cleanup *tkCleanup
 	before, after, rev := "", "", ""
 	if b.Action != "install" {
 		current, err := getRelease(a, b.Name, 0)
@@ -550,7 +562,32 @@ func (e *engine) helm(ctx context.Context, actor string, b input, approved *chan
 			return helmErr(err)
 		}
 		before = current.Manifest()
+		if b.Action == "uninstall" && b.Namespace == marketNamespace["tekton"] {
+			meta, err := chart.NewAccessor(current.Chart())
+			if err != nil {
+				return upstream(502)
+			}
+			if meta.Name() == "tekton" && strings.Contains(before, "kind: TektonConfig") && strings.Contains(before, "name: tekton-operator-webhook") {
+				client, err := connect(cfg)
+				if err != nil {
+					return upstream(502)
+				}
+				cleanup = &tkCleanup{client: client}
+				if status := cleanup.prepare(ctx, b); status != 200 {
+					return failure(status, "Tekton 삭제 권한과 웹훅·릴리스 소유권을 확인하세요.")
+				}
+				before = cleanup.note() + before
+			}
+		}
 		rev = strconv.Itoa(current.Version()) + ":" + hash(before)
+		if b.Action == "uninstall" {
+			var identities string
+			storage, identities = helmStorage(ctx, cfg, b.Namespace, current.Manifest())
+			rev += hash(storage + identities)
+		}
+		if cleanup != nil {
+			rev += hash(string(wire(cleanup.hooks)) + cleanup.namespaceUID + cleanup.serviceUID + cleanup.configUID + cleanup.targetUID)
+		}
 	}
 	if approved != nil && rev != approved.rv {
 		return upstream(409)
@@ -566,7 +603,23 @@ func (e *engine) helm(ctx context.Context, actor string, b input, approved *chan
 		if values == nil {
 			values = obj{}
 		}
+		if key, _, ok := marketFind(b.Chart); ok {
+			if key == "gitea" && str(values, "gitea.admin.existingSecret", "") == "" || key == "grafana" && str(values, "admin.existingSecret", "") == "" {
+				return failure(400, "기존 관리자 인증 Secret을 지정하세요.")
+			}
+			if fixed := marketNamespace[key]; fixed != "" && fixed != b.Namespace {
+				return failure(400, "공식 매니페스트의 네임스페이스를 확인하세요.")
+			}
+			if approved == nil {
+				if code, msg := marketReview(ctx, cfg, b); code != 200 {
+					return failure(code, msg)
+				}
+			}
+		}
 		ch, err = loadChart(ctx, b.Chart)
+		if err != nil && strings.HasPrefix(b.Chart, "market-") {
+			return failure(422, "배포 파일 다운로드 또는 무결성 검사 실패 · 공식 저장소와 미러 설정을 확인하세요.")
+		}
 		if err != nil {
 			return upstream(400)
 		}
@@ -594,7 +647,7 @@ func (e *engine) helm(ctx context.Context, actor string, b input, approved *chan
 		if id == "" {
 			return upstream(429)
 		}
-		return 200, obj{"ticket": id, "before": helmPreview(before), "after": helmPreview(after), "name": b.Name}
+		return 200, obj{"ticket": id, "storage": storage, "before": helmPreview(before), "after": helmPreview(after), "name": b.Name}
 	}
 	if digest != approved.uid {
 		return upstream(409)
@@ -605,7 +658,27 @@ func (e *engine) helm(ctx context.Context, actor string, b input, approved *chan
 	switch b.Action {
 	case "uninstall":
 		u := uninstallAction(a)
+		if cleanup != nil {
+			if h != nil {
+				h.send("Tekton · 하위 자원 및 소유 네임스페이스 정리 대기")
+			}
+			if status := cleanup.before(ctx); status != 200 {
+				return failure(status, "Tekton 하위 자원 정리 미완료 · Operator를 유지합니다.")
+			}
+			u.DeletionPropagation = "foreground"
+			if end, ok := ctx.Deadline(); ok {
+				u.Timeout = min(u.Timeout, time.Until(end)-10*time.Second)
+			}
+		}
 		_, err = u.Run(b.Name)
+		if cleanup != nil && err == nil {
+			if h != nil {
+				h.send("Tekton · 서비스 종료 및 전용 웹훅 정리 확인")
+			}
+			if status := cleanup.after(ctx); status != 200 {
+				return failure(status, "릴리스 삭제 후 Tekton 웹훅 정리 미완료 · 재설치 전에 소유권과 상태를 확인하세요.")
+			}
+		}
 	case "helmRollback":
 		r := action.NewRollback(a)
 		r.Version = version

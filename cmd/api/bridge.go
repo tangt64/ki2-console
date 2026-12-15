@@ -56,7 +56,34 @@ func (e *engine) handle(w http.ResponseWriter, r *http.Request, base rest.Config
 	ctx, cancel := context.WithTimeout(context.WithValue(r.Context(), sdkKey{}, &base), 210*time.Second)
 	defer cancel()
 	_, subject := scopedConfig(r, base)
+	if b.Action == "helmtasks" {
+		code, data := e.taskAPI(ctx, &base, hash(base.Host+"|"+auth[0]+subject), b.Input)
+		reply(w, code, data)
+		return
+	}
+	if b.Action == "notifications" {
+		code, data := noticeAPI(ctx, &base, b.Input)
+		reply(w, code, data)
+		return
+	}
+	var sink *helmOutput
+	if b.Action == "confirm" && b.HelmStream {
+		w.Header().Set("Content-Type", "application/x-ndjson")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Accel-Buffering", "no")
+		enc := json.NewEncoder(w)
+		sink = &helmOutput{emit: func(line string) {
+			_ = enc.Encode([]any{102, obj{"log": line}})
+			_ = http.NewResponseController(w).Flush()
+		}}
+		ctx = context.WithValue(ctx, helmOutputKey{}, sink)
+	}
 	code, data := e.operate(ctx, c, hash(base.Host+"|"+auth[0]+subject), b)
+	if sink != nil {
+		sink.stop()
+		_ = json.NewEncoder(w).Encode([]any{code, data})
+		return
+	}
 	if code == statusClientClosedRequest && r.Context().Err() != nil {
 		return
 	}
@@ -77,7 +104,12 @@ func validPortalGroups(groups []string) bool {
 	return true
 }
 
+type accessDeadlineKey struct{}
+
 type portalRequest struct {
+	output        *helmOutput
+	Lease         *streamLease
+	AccessUntil   *int64
 	Server, Actor string
 	CA, Cert, Key []byte
 	UserID        int64
@@ -96,6 +128,25 @@ func (e *engine) portal(p portalRequest) (int, obj) {
 	}
 	ctx, cancel := context.WithTimeout(context.WithValue(context.Background(), sdkKey{}, cfg), 210*time.Second)
 	defer cancel()
+	if p.output != nil {
+		ctx = context.WithValue(ctx, helmOutputKey{}, p.output)
+	}
+	if p.Lease != nil {
+		lease := *p.Lease
+		lease.userID = p.UserID
+		lease.namespace = p.Body.Namespace
+		ctx = context.WithValue(ctx, leaseKey{}, &lease)
+	}
+	if p.AccessUntil != nil {
+		end := time.UnixMilli(*p.AccessUntil)
+		if !time.Now().Before(end) {
+			return upstream(403)
+		}
+		ctx = context.WithValue(ctx, accessDeadlineKey{}, end)
+	}
+	if p.Body.Action == "notifications" {
+		return noticeAPI(context.WithValue(ctx, noticePrincipal{}, fmt.Sprintf("portal:%d", p.UserID)), cfg, p.Body.Input)
+	}
 	return e.operate(ctx, c, hash(fmt.Sprintf("%d:%s:%s", p.UserID, p.Server, p.Actor)), p.Body)
 }
 func portalOps() error {
@@ -108,7 +159,13 @@ func portalOps() error {
 		var p portalRequest
 		code, data := failure(400, "JSON")
 		if json.Unmarshal(scanner.Bytes(), &p) == nil {
+			if p.Body.Action == "confirm" && p.Body.HelmStream {
+				p.output = &helmOutput{emit: func(line string) { _ = enc.Encode([]any{102, obj{"log": line}}) }}
+			}
 			code, data = engine.portal(p)
+			if p.output != nil {
+				p.output.stop()
+			}
 		}
 		if err := enc.Encode([]any{code, data}); err != nil {
 			return err

@@ -62,6 +62,8 @@ spec:
           args: []
           ports: [{name: http, containerPort: 8080}]
           env:
+            - name: KI2_MARKET_MIRROR
+              value: {{ .Values.marketMirror | quote }}
             - {name: KI2_API, value: "https://kubernetes.default.svc"}
             - {name: KI2_CA, value: /trust/ca.crt}
             - {name: BIND, value: "0.0.0.0"}

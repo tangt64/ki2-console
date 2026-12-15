@@ -31,15 +31,15 @@ var podJSON []byte
 
 type reconciler struct {
 	client.Client
-	reader                                        client.Reader
-	ns, image, pull, state, user, release, access string
-	ociAuthSecret, harborAuthSecret               string
-	all                                           bool
-	integrationEnv                                []core.EnvVar
+	reader                                                         client.Reader
+	ns, image, pull, state, user, release, access                  string
+	reportClaim, reportAuthSecret, ociAuthSecret, harborAuthSecret string
+	all                                                            bool
+	integrationEnv                                                 []core.EnvVar
 }
 
 func consoleIntegrationEnv() []core.EnvVar {
-	names := []string{"KI2_HARBOR_HOST", "KI2_HARBOR_PROJECT", "KI2_PROMETHEUS_NAMESPACE", "KI2_PROMETHEUS_SERVICE", "KI2_PROMETHEUS_PORT_NAME", "KI2_GRAFANA_DASHBOARD_URL", "KI2_LOKI_NAMESPACE", "KI2_LOKI_SERVICE", "KI2_ZOT_NAMESPACE", "KI2_ZOT_SERVICE", "KI2_ZOT_PORT", "KI2_HELM_OCI_CATALOG", "KI2_HELM_METALLB_ENABLED", "KI2_FLUX_SOURCE_NAMESPACE", "KI2_FLUX_SOURCE_SERVICE", "KI2_DIAGNOSIS_LLM_URL", "KI2_DIAGNOSIS_LLM_MODEL"}
+	names := []string{"KI2_MARKET_MIRROR", "KI2_REPORT_HOST", "KI2_REPORT_PROJECT", "KI2_OCI_HOST", "KI2_OCI_URL", "KI2_OCI_PROJECT", "KI2_HARBOR_HOST", "KI2_HARBOR_PROJECT", "KI2_PROMETHEUS_NAMESPACE", "KI2_PROMETHEUS_SERVICE", "KI2_PROMETHEUS_PORT_NAME", "KI2_GRAFANA_DASHBOARD_URL", "KI2_LOKI_NAMESPACE", "KI2_LOKI_SERVICE", "KI2_ZOT_NAMESPACE", "KI2_ZOT_SERVICE", "KI2_ZOT_PORT", "KI2_HELM_OCI_CATALOG", "KI2_HELM_METALLB_ENABLED", "KI2_FLUX_SOURCE_NAMESPACE", "KI2_FLUX_SOURCE_SERVICE", "KI2_DIAGNOSIS_LLM_URL", "KI2_DIAGNOSIS_LLM_MODEL"}
 	var result []core.EnvVar
 	for _, name := range names {
 		if value := os.Getenv(name); value != "" {
@@ -149,6 +149,20 @@ func (r *reconciler) sync(ctx context.Context, parent *unstructured.Unstructured
 			pod.Containers[0].Env = append(pod.Containers[0].Env, r.integrationEnv...)
 			if r.pull != "" {
 				pod.ImagePullSecrets = []core.LocalObjectReference{{Name: r.pull}}
+			}
+			if r.reportClaim != "" {
+				claim := &core.PersistentVolumeClaimVolumeSource{ClaimName: r.reportClaim, ReadOnly: true}
+				pod.Volumes = append(pod.Volumes, core.Volume{Name: "image-reports", VolumeSource: core.VolumeSource{PersistentVolumeClaim: claim}})
+				c := &pod.Containers[0]
+				c.VolumeMounts = append(c.VolumeMounts, core.VolumeMount{Name: "image-reports", MountPath: "/image-reports", ReadOnly: true})
+				c.Env = append(c.Env, core.EnvVar{Name: "KI2_REPORT_DIR", Value: "/image-reports"})
+			}
+			if r.reportAuthSecret != "" {
+				secret := &core.SecretVolumeSource{SecretName: r.reportAuthSecret, Items: []core.KeyToPath{{Key: "auth", Path: "auth"}}}
+				pod.Volumes = append(pod.Volumes, core.Volume{Name: "oci-read", VolumeSource: core.VolumeSource{Secret: secret}})
+				c := &pod.Containers[0]
+				c.VolumeMounts = append(c.VolumeMounts, core.VolumeMount{Name: "oci-read", MountPath: "/oci-read", ReadOnly: true})
+				c.Env = append(c.Env, core.EnvVar{Name: "KI2_OCI_AUTH_FILE", Value: "/oci-read/auth"})
 			}
 			if r.harborAuthSecret != "" {
 				secret := &core.SecretVolumeSource{SecretName: r.harborAuthSecret, Items: []core.KeyToPath{{Key: "auth", Path: "auth"}}}
@@ -267,7 +281,7 @@ func run() error {
 	if e != nil {
 		return e
 	}
-	r := &reconciler{integrationEnv: consoleIntegrationEnv(), Client: mgr.GetClient(), reader: mgr.GetAPIReader(), ns: ns, image: os.Getenv("CONSOLE_IMAGE"), harborAuthSecret: os.Getenv("KI2_HARBOR_AUTH_SECRET"), ociAuthSecret: os.Getenv("KI2_HELM_OCI_AUTH_SECRET"), pull: os.Getenv("KI2_PULL_SECRET"), state: os.Getenv("KI2_STATE_SECRET"), user: os.Getenv("KI2_BIND_USER"), release: os.Getenv("KI2_RELEASE"), access: os.Getenv("KI2_ACCESS_NAMESPACE"), all: os.Getenv("KI2_ALL_NAMESPACES") == "true"}
+	r := &reconciler{integrationEnv: consoleIntegrationEnv(), Client: mgr.GetClient(), reader: mgr.GetAPIReader(), ns: ns, image: os.Getenv("CONSOLE_IMAGE"), reportClaim: os.Getenv("KI2_REPORT_CLAIM"), reportAuthSecret: os.Getenv("KI2_OCI_AUTH_SECRET"), harborAuthSecret: os.Getenv("KI2_HARBOR_AUTH_SECRET"), ociAuthSecret: os.Getenv("KI2_HELM_OCI_AUTH_SECRET"), pull: os.Getenv("KI2_PULL_SECRET"), state: os.Getenv("KI2_STATE_SECRET"), user: os.Getenv("KI2_BIND_USER"), release: os.Getenv("KI2_RELEASE"), access: os.Getenv("KI2_ACCESS_NAMESPACE"), all: os.Getenv("KI2_ALL_NAMESPACES") == "true"}
 	if e = ctrl.NewControllerManagedBy(mgr).For(cr()).Owns(&app.Deployment{}).Owns(&core.Service{}).Complete(r); e != nil {
 		return e
 	}

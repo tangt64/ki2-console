@@ -34,6 +34,8 @@ type streamPool struct {
 }
 type podStream struct {
 	id, actor      string
+	lease          *streamLease
+	maxLife        time.Time
 	cancel         context.CancelFunc
 	idle, deadline time.Time
 	timer          *time.Timer
@@ -58,20 +60,42 @@ func (p *streamPool) stop() {
 	p.workers.Wait()
 }
 func (p *streamPool) expire(s *podStream) {
+	// No filesystem I/O under the shared pool mutex.
+	var end time.Time
+	ok := true
+	if s.lease != nil {
+		end, ok = s.lease.refresh()
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.active[s.id] != s {
 		return
+	}
+	if !ok {
+		p.remove(s)
+		return
+	}
+	if s.lease != nil {
+		s.deadline = s.maxLife
+		if !end.IsZero() && end.Before(s.deadline) {
+			s.deadline = end
+		}
 	}
 	// A poll may have extended the idle deadline while the timer waited for mu.
 	remaining := min(time.Until(s.idle), time.Until(s.deadline))
 	if remaining <= 0 {
 		p.remove(s)
 	} else {
+		if s.lease != nil {
+			remaining = min(remaining, leaseInterval)
+		}
 		s.timer.Reset(remaining)
 	}
 }
 func (p *streamPool) reserve(actor, action string) (*podStream, context.Context) {
+	return p.reserveUntil(actor, action, time.Time{}, nil)
+}
+func (p *streamPool) reserveUntil(actor, action string, end time.Time, lease *streamLease) (*podStream, context.Context) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.stopped || len(p.active) >= 64 {
@@ -94,14 +118,41 @@ func (p *streamPool) reserve(actor, action string) (*podStream, context.Context)
 	ctx, cancel := context.WithCancel(context.Background())
 	now := time.Now()
 	s := &podStream{id: "go-" + action + "-" + hex.EncodeToString(token[:]), actor: actor, cancel: cancel, idle: now.Add(streamIdle), deadline: now.Add(streamLife)}
+	s.lease = lease
+	s.maxLife = s.deadline
+	// Polling may extend idle time but never the server-issued access deadline.
+	if !end.IsZero() && end.Before(s.deadline) {
+		s.deadline = end
+	}
 	if action == "vmvnc" {
 		s.drained = make(chan struct{}, 1)
 	}
 	p.active[s.id] = s
-	s.timer = time.AfterFunc(streamIdle, func() { p.expire(s) })
+	delay := min(streamIdle, time.Until(s.deadline))
+	if lease != nil {
+		delay = min(delay, leaseInterval)
+	}
+	s.timer = time.AfterFunc(delay, func() { p.expire(s) })
 	return s, ctx
 }
 func (p *streamPool) control(actor string, b input) (int, obj) {
+	// Recheck before accepting input or releasing buffered data, even between timer ticks.
+	p.mu.Lock()
+	current := p.active[b.ID]
+	p.mu.Unlock()
+	if current != nil && current.actor == actor && current.lease != nil {
+		l := current.lease
+		check := streamLease{Path: l.Path, UID: l.UID, Key: l.Key, Epoch: l.Epoch, userID: l.userID, namespace: l.namespace}
+		until, ok := check.refresh()
+		if !ok || (!until.IsZero() && !time.Now().Before(until)) {
+			p.mu.Lock()
+			if p.active[b.ID] == current {
+				p.remove(current)
+			}
+			p.mu.Unlock()
+			return failure(403, "접근 권한이 회수되었습니다.")
+		}
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	s := p.active[b.ID]
@@ -190,7 +241,16 @@ func (e *engine) openStream(ctx context.Context, c cluster, actor string, b inpu
 		return upstream(502)
 	}
 	p := &e.streams
-	s, streamCtx := p.reserve(actor, b.Action)
+	end, _ := ctx.Value(accessDeadlineKey{}).(time.Time)
+	lease, _ := ctx.Value(leaseKey{}).(*streamLease)
+	if lease != nil {
+		var valid bool
+		end, valid = lease.refresh()
+		if !valid || (!end.IsZero() && !time.Now().Before(end)) {
+			return upstream(403)
+		}
+	}
+	s, streamCtx := p.reserveUntil(actor, b.Action, end, lease)
 	if s == nil {
 		return upstream(429)
 	}

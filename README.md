@@ -1,10 +1,18 @@
 # KI² Console
 
-**v0.2.0-alpha.5 · Go 기반 사전 릴리스**
+**v0.2.0-beta.1 · Go 기반 베타 개발 브랜치**
 
 KI² Console은 웹에서 Kubernetes 자원을 조회하고 변경하는 관리 콘솔입니다. 터미널랩에서 로그인한 계정으로 접속하거나 인증 프록시를 통해 독립 실행할 수 있습니다.
 
-[릴리스 안내](docs/releases/v0.2.0-alpha.5.md) · [설치 방법](docs/deployment.md) · [터미널랩 연동](docs/portal-alpha2.md) · [변경 이력](CHANGELOG.md)
+[이전 알파 릴리스 안내](docs/releases/v0.2.0-alpha.5.md) · [설치 방법](docs/deployment.md) · [터미널랩 연동](docs/portal-alpha2.md) · [변경 이력](CHANGELOG.md)
+
+## 베타 기능 미리보기
+
+![KI² Console 베타 기능 미리보기 GIF](docs/images/ki2-beta-demo.gif)
+
+[GIF 크게 보기](docs/images/ki2-beta-demo.gif) · [전체 영상 재생](https://tangt64.github.io/ki2-console/) · [MP4 다운로드](https://github.com/tangt64/ki2-console/releases/download/preview-beta-20261215/ki2-console-beta-preview-ko.mp4) · [구간별 안내](https://github.com/tangt64/ki2-console/releases/tag/preview-beta-20261215)
+
+전체 영상은 1분 23초 분량이며 한국어 자막과 함께 소리 없이 재생됩니다. 로컬 kind 환경에서 촬영한 화면입니다.
 
 ## 실제 클러스터에서 할 수 있는 작업
 
@@ -15,7 +23,15 @@ KI² Console은 웹에서 Kubernetes 자원을 조회하고 변경하는 관리 
 | YAML Studio | YAML 생성·편집, 서버 검증, 변경 비교, SSA 및 적용 확인 |
 | 실행 자원 | Pod 실시간 로그와 웹 터미널, Deployment 재시작·복제본 수 조정·롤백 |
 | Helm 관리 | 카탈로그 차트 설치, 릴리스 이력 조회, 업그레이드, 롤백, 삭제 |
+| 운영 개요와 토폴로지 | 클러스터·네임스페이스 전환, 자원 관계와 Service 백엔드 조회, Hubble 연결 시 전달·차단 흐름 표시 |
+| 모니터링과 장애 분석 | Metrics API 사용량, 경고 이벤트, 로컬 규칙 기반 질의와 선택형 LLM 연동 |
+| 작업 센터와 알림 | Go 콘솔에서 Helm 백그라운드 설치·업그레이드, 진행 로그, 사용자·클러스터별 이력 |
+| 마켓플레이스 | Metrics Server, Flux, Tekton, Gitea, Zot 설치 계획 검토와 기존 설치 제외 |
+| 보안 점검 | 이미지별 Pod와 검사 보고서 연결, CVE·SBOM 조회 및 인쇄 |
+| CI/CD와 가상머신 | Tekton 실행 단계 구성, Flux 자원 조회, KubeVirt VM 관리 |
 | 감사 로그 | 작업 대상과 요청 결과 확인 |
+
+모니터링과 가상머신, CI/CD 기능은 해당 API와 구성요소가 설치되어 있어야 합니다. 보안 보고서에는 검사 결과를 제공하는 소스가 필요합니다. 백그라운드 작업은 브라우저를 닫아도 진행됩니다. 서버 프로세스가 중단되면 릴리스 상태를 확인한 뒤 다시 검토하세요.
 
 사용할 수 있는 기능은 Kubernetes 권한에 따라 달라집니다. 기본 교육용 역할에는 조회 권한만 부여합니다. 삭제 미리보기에서는 대상과 권한을 확인하며, 사용자가 확인한 뒤에만 삭제를 요청합니다.
 
@@ -36,7 +52,7 @@ npm run demo
 
 독립 실행 시 `KI2_API`에 신뢰할 Kubernetes API 주소를 설정하고 인증 프록시에서 사용자별 토큰을 전달하세요. 제공 이미지의 독립 서버는 Node.js 없이 실행됩니다. 소스에서 실행할 때는 Linux 저장소 루트에서 `npm ci --ignore-scripts`로 xterm 파일을 준비한 후 `go run ./cmd/api` 또는 `npm start`로 Go 서버를 시작합니다. Go 1.26 기반 서버는 Helm 4.2.0 SDK를 사용합니다. 과거 화면을 확인하려면 `npm run demo`를 실행합니다.
 
-터미널랩에서는 기존 로그인 세션을 사용합니다. [SSO 및 자동 설치 안내](docs/portal-alpha2.md)와 [현재 버전의 권한 설정](docs/releases/v0.2.0-alpha.5.md)을 함께 확인하세요.
+터미널랩에서는 기존 로그인 세션을 사용합니다. [SSO 및 자동 설치 안내](docs/portal-alpha2.md)와 [알파 버전의 권한 설정](docs/releases/v0.2.0-alpha.5.md)을 함께 확인하세요.
 
 ## 프로젝트 안내
 

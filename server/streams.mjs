@@ -5,6 +5,7 @@ import WebSocket from 'ws'
 const sessions=new Map()
 const fail=(code,message)=>{throw Object.assign(Error(message),{code})}
 function end(s) {
+  clearTimeout(s.expiry)
   s.done=true
   s.socket?.terminate()
   s.req?.destroy()
@@ -21,6 +22,11 @@ export async function stream(ctx,b) {
   if (['poll','close'].includes(b.action)) {
     const s=sessions.get(b.id)
     if(!s || s.actor!==actor)fail(404,'세션이 만료되었습니다.')
+    if(s.refreshLease){
+      const until=s.refreshLease()
+      s.end=until===false?0:Math.min(s.start+900000,until)
+    }
+    if(Date.now()>=s.end){sessions.delete(b.id);end(s);fail(404,'세션이 만료되었습니다.')}
     if(b.action==='close'){sessions.delete(b.id);end(s);return {}}
     s.last=Date.now()
     if(!s.done && s.socket && b.input) {
@@ -43,9 +49,23 @@ export async function stream(ctx,b) {
   const url=new URL('/api/v1/namespaces/'+b.namespace+'/pods/'+b.name+'/'+attr.subresource,server)
   url.search=new URLSearchParams({container:b.container,...(exec?{command:'/bin/sh',stdin:true,stdout:true,tty:true}:{follow:true,tailLines:200,timestamps:true})})
   const id=randomUUID()
-  const s={actor,last:Date.now(),start:Date.now(),size:0,queue:[],done:false}
+  const s={actor,refreshLease:ctx.refreshLease,last:Date.now(),start:Date.now(),size:0,queue:[],done:false}
   const push=chunk=>{if((s.size+=chunk.length)>1048576)end(s);else s.queue.push(chunk)}
+  s.end=Math.min(s.start+900000,ctx.accessUntil??Infinity)
+  if(Date.now()>=s.end)fail(403,'접근 기간이 만료되었습니다.')
   sessions.set(id,s)
+  function check(){
+    if(!sessions.has(id))return
+    if(ctx.refreshLease){
+      const until=ctx.refreshLease()
+      s.end=until===false?0:Math.min(s.start+900000,until)
+    }
+    const left=s.end-Date.now()
+    if(left<=0){sessions.delete(id);end(s);return}
+    s.expiry=setTimeout(check,ctx.refreshLease?Math.min(200,left):left).unref()
+  }
+  check()
+  if(!sessions.has(id))fail(403,'접근 권한이 회수되었습니다.')
   try {
     await new Promise((resolve,reject)=>{
       const abort=()=>{s.done=true;reject(Error('disconnected'))}

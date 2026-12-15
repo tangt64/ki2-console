@@ -1,5 +1,6 @@
 image: registry.example.invalid/ki2/console:0.2.0-beta.1
 createInstance: true
+marketMirror: "" # HTTPS base path, archives keyed by SHA-256
 replicas: 1
 auth:
   # Additional standalone targets: cluster name -> Secret containing server, ca.crt and token.
@@ -44,6 +45,16 @@ integrations:
   loki:
     namespace: ""
     service: ""
+  # Trusted offline evidence. Mount an existing claim in the console namespace.
+  reports:
+    host: ""
+    project: ""
+    existingClaim: ""
+  oci:
+    host: ""
+    existingSecret: ""
+    project: ""
+    url: ""
   harbor:
     host: ""
     project: ""

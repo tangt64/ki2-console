@@ -98,7 +98,7 @@ func serveLocal() error {
 				return
 			}
 			r.Header.Set("Authorization", "Bearer "+hash(name))
-			handler.ServeHTTP(w, r.WithContext(request))
+			handler.ServeHTTP(w, r.WithContext(context.WithValue(request, noticePrincipal{}, "dev:"+owner+"\x00"+name)))
 		}))}
 		return id, nil
 	}

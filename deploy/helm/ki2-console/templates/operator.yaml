@@ -80,6 +80,8 @@ spec:
           image: {{ .Values.image | quote }}
           command: ["/usr/local/bin/ki2-operator"]
           env:
+            - name: KI2_MARKET_MIRROR
+              value: {{ .Values.marketMirror | quote }}
             - name: POD_NAMESPACE
               valueFrom: {fieldRef: {fieldPath: metadata.namespace}}
             - name: KI2_STATE_SECRET
@@ -109,6 +111,26 @@ spec:
               value: {{ .loki.namespace | quote }}
             - name: KI2_LOKI_SERVICE
               value: {{ .loki.service | quote }}
+            {{- with .reports }}
+            {{- if .existingClaim }}
+            - name: KI2_REPORT_CLAIM
+              value: {{ .existingClaim | quote }}
+            - name: KI2_REPORT_HOST
+              value: {{ required "reports.host is required" .host | quote }}
+            - name: KI2_REPORT_PROJECT
+              value: {{ required "reports.project is required" .project | quote }}
+            {{- end }}
+            {{- end }}
+            {{- with .oci }}
+            - name: KI2_OCI_AUTH_SECRET
+              value: {{ .existingSecret | quote }}
+            - name: KI2_OCI_HOST
+              value: {{ .host | quote }}
+            - name: KI2_OCI_PROJECT
+              value: {{ .project | quote }}
+            - name: KI2_OCI_URL
+              value: {{ .url | quote }}
+            {{- end }}
             {{- with .harbor }}
             - name: KI2_HARBOR_HOST
               value: {{ .host | quote }}

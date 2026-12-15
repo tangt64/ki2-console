@@ -1,0 +1,282 @@
+{
+  "alertmanager": [
+    {
+      "id": "market-alertmanager-f491495f6101",
+      "sha256": "f491495f6101e88bf7b8d477375928252cd51262ff818c34d067cba2488919a2",
+      "url": "https://github.com/prometheus-community/helm-charts/releases/download/alertmanager-2.5.3/alertmanager-2.5.3.tgz",
+      "version": "2.5.3"
+    },
+    {
+      "id": "market-alertmanager-521b2976329d",
+      "sha256": "521b2976329dfd203c5df48c368330db73c9150a8d0c2c4219926e173a25d5f7",
+      "url": "https://github.com/prometheus-community/helm-charts/releases/download/alertmanager-2.5.2/alertmanager-2.5.2.tgz",
+      "version": "2.5.2"
+    }
+  ],
+  "alloy": [
+    {
+      "id": "market-alloy-8824f0eef405",
+      "sha256": "8824f0eef40576212d2ad7dc4cfc08ffe6423e768354ce057b71406d172a107b",
+      "url": "https://github.com/grafana/helm-charts/releases/download/alloy-1.16.1/alloy-1.16.1.tgz",
+      "version": "1.16.1"
+    },
+    {
+      "id": "market-alloy-efb95c875245",
+      "sha256": "efb95c875245af3c73a93b50331dfcece7cd573d5f788d934748a741c9c1747a",
+      "url": "https://github.com/grafana/helm-charts/releases/download/alloy-1.16.0/alloy-1.16.0.tgz",
+      "version": "1.16.0"
+    }
+  ],
+  "cdi": [
+    {
+      "id": "market-cdi-9f21aa1a6fca",
+      "sha256": "9f21aa1a6fca9fa4f4aa57f41e5c762f039bd65645206fbc20f691ff23ae8703",
+      "url": "https://github.com/kubevirt/containerized-data-importer/releases/download/v1.67.0/cdi-operator.yaml",
+      "version": "v1.67.0"
+    },
+    {
+      "id": "market-cdi-c7d92bd1b2ee",
+      "sha256": "c7d92bd1b2ee1a3952a5990000437c08d58109f31c0bd48ab6188ec27a13e224",
+      "url": "https://github.com/kubevirt/containerized-data-importer/releases/download/v1.66.1/cdi-operator.yaml",
+      "version": "v1.66.1"
+    }
+  ],
+  "cert-manager": [
+    {
+      "id": "market-cert-manager-9ec67938b298",
+      "sha256": "9ec67938b2981d8b333af61b3fcf53e26b4f6f5deb7ccda3de4ea116bb373a17",
+      "url": "https://charts.jetstack.io/charts/cert-manager-v1.21.3.tgz",
+      "version": "v1.21.3"
+    },
+    {
+      "id": "market-cert-manager-73a56e1728ed",
+      "sha256": "73a56e1728edd6c99f1f31082618c3259d279a76b7ebd3d4bdc5475c2442d34a",
+      "url": "https://charts.jetstack.io/charts/cert-manager-v1.21.2.tgz",
+      "version": "v1.21.2"
+    }
+  ],
+  "cilium": [
+    {
+      "id": "market-cilium-0c7592eb7517",
+      "sha256": "0c7592eb75179ecf46dd3ec22145916f0164c4401214ea15afb5b230b1d11a21",
+      "url": "https://helm.cilium.io/cilium-1.20.5.tgz",
+      "version": "1.20.5"
+    },
+    {
+      "id": "market-cilium-505abff83858",
+      "sha256": "505abff8385811df1a949776fc42e9f10697989a332acc86d6e8933efcb855ed",
+      "url": "https://helm.cilium.io/cilium-1.20.4.tgz",
+      "version": "1.20.4"
+    }
+  ],
+  "flux": [
+    {
+      "id": "market-flux-428a968ef6b2",
+      "sha256": "428a968ef6b2bcb3c2b9b99ec03add8cf2384374c2df3fedb2e8c32e3c8fc374",
+      "url": "https://github.com/fluxcd/flux2/releases/download/v2.10.2/install.yaml",
+      "version": "v2.10.2"
+    },
+    {
+      "id": "market-flux-4db2fb9ce179",
+      "sha256": "4db2fb9ce179622327d3a9a36a765bbfc0329fd50690e8d37da7dd0918b09392",
+      "url": "https://github.com/fluxcd/flux2/releases/download/v2.10.1/install.yaml",
+      "version": "v2.10.1"
+    }
+  ],
+  "gitea": [
+    {
+      "id": "market-gitea-5881ef9c5940",
+      "sha256": "5881ef9c59400bee2d5547e77c4cd0efb925143c2f5d93fb4f38446db76b0167",
+      "url": "https://dl.gitea.com/charts/gitea-12.7.0.tgz",
+      "version": "12.7.0"
+    },
+    {
+      "id": "market-gitea-bcfe40141cac",
+      "sha256": "bcfe40141cacdb93bbc4974cab8ab0cf37b79254f2d171b928386b5cfbc8be62",
+      "url": "https://dl.gitea.com/charts/gitea-12.6.0.tgz",
+      "version": "12.6.0"
+    }
+  ],
+  "grafana": [
+    {
+      "id": "market-grafana-6c7555a09bdc",
+      "sha256": "6c7555a09bdc366e56265f2a49c152b2cf2d180c707d88827865a36b7155dd55",
+      "url": "https://github.com/grafana-community/helm-charts/releases/download/grafana-15.0.0/grafana-15.0.0.tgz",
+      "version": "15.0.0"
+    },
+    {
+      "id": "market-grafana-858b27dc5b69",
+      "sha256": "858b27dc5b69d5cb6d10b644acf9e6b99bd30b1cd88ec7facbcd641ae2ca1e9e",
+      "url": "https://github.com/grafana-community/helm-charts/releases/download/grafana-14.9.0/grafana-14.9.0.tgz",
+      "version": "14.9.0"
+    }
+  ],
+  "kubevirt": [
+    {
+      "id": "market-kubevirt-ad36ebf8aab2",
+      "sha256": "ad36ebf8aab206c538e1746e9ac295cb7ac473489dc27b99a6225a17915e9bf2",
+      "url": "https://github.com/kubevirt/kubevirt/releases/download/v1.10.0/kubevirt-operator.yaml",
+      "version": "v1.10.0"
+    },
+    {
+      "id": "market-kubevirt-9ac45a436c49",
+      "sha256": "9ac45a436c49d32e6fc21d542bcb7600b970705297b9e6752f3ef9b0a1d292da",
+      "url": "https://github.com/kubevirt/kubevirt/releases/download/v1.9.1/kubevirt-operator.yaml",
+      "version": "v1.9.1"
+    }
+  ],
+  "local-path-provisioner": [
+    {
+      "id": "market-local-path-provisioner-6e588dc255fe",
+      "sha256": "6e588dc255fea9799e13e5d34336fbd84fe1d9a9700acf61c6dd6138cc754103",
+      "url": "https://raw.githubusercontent.com/rancher/local-path-provisioner/v0.0.39/deploy/local-path-storage.yaml",
+      "version": "v0.0.39"
+    },
+    {
+      "id": "market-local-path-provisioner-85003e103b15",
+      "sha256": "85003e103b1582ec3e745ed89b3f6d9f92b669c8cab5324b9016014200d23fe8",
+      "url": "https://raw.githubusercontent.com/rancher/local-path-provisioner/v0.0.38/deploy/local-path-storage.yaml",
+      "version": "v0.0.38"
+    }
+  ],
+  "loki": [
+    {
+      "id": "market-loki-7c58084accd0",
+      "sha256": "7c58084accd08aa10d8d5becde34db42a202245e1b1dc3864cf3b825e6a7b587",
+      "url": "https://github.com/grafana-community/helm-charts/releases/download/loki-22.0.1/loki-22.0.1.tgz",
+      "version": "22.0.1"
+    },
+    {
+      "id": "market-loki-7cce91a7b759",
+      "sha256": "7cce91a7b759d57402b6ee2cde2b662812150374b4be95404b46d6becb52f5ea",
+      "url": "https://github.com/grafana-community/helm-charts/releases/download/loki-22.0.0/loki-22.0.0.tgz",
+      "version": "22.0.0"
+    }
+  ],
+  "longhorn": [
+    {
+      "id": "market-longhorn-e57f010d2a8b",
+      "sha256": "e57f010d2a8bcf0da5b8b03ffecf49c5bc35ddc2663588ce8f22b7567b6133ed",
+      "url": "https://github.com/longhorn/charts/releases/download/longhorn-1.13.0/longhorn-1.13.0.tgz",
+      "version": "1.13.0"
+    },
+    {
+      "id": "market-longhorn-3514c3a802ec",
+      "sha256": "3514c3a802ec910b3e97698f0b816c038d66547e1bf3d1a4ebad44a9f5b8ac8a",
+      "url": "https://github.com/longhorn/charts/releases/download/longhorn-1.12.2/longhorn-1.12.2.tgz",
+      "version": "1.12.2"
+    }
+  ],
+  "metallb": [
+    {
+      "id": "market-metallb-96667a810bdf",
+      "sha256": "96667a810bdf9b9d1e6d320af16a4e66c63ba56301bc21005e645cd7a1c298a4",
+      "url": "https://github.com/metallb/metallb/releases/download/metallb-chart-0.16.2/metallb-0.16.2.tgz",
+      "version": "0.16.2"
+    },
+    {
+      "id": "market-metallb-fb06bb584fcb",
+      "sha256": "fb06bb584fcb7856f15733b2a6a2aff5b61b5c350687e341c163ae24a5938adc",
+      "url": "https://github.com/metallb/metallb/releases/download/metallb-chart-0.16.1/metallb-0.16.1.tgz",
+      "version": "0.16.1"
+    }
+  ],
+  "metrics-server": [
+    {
+      "id": "market-metrics-server-c2ca1185c01e",
+      "sha256": "c2ca1185c01e6e7f53dd1b7d131f0c9b3fa50e003ed068b784563a1b5a3422a1",
+      "url": "https://github.com/kubernetes-sigs/metrics-server/releases/download/metrics-server-helm-chart-3.14.0/metrics-server-3.14.0.tgz",
+      "version": "3.14.0"
+    },
+    {
+      "id": "market-metrics-server-084e6edb680c",
+      "sha256": "084e6edb680cf4e2acc30bd496568c53fdf663cbacf6e17876b25785c35b7a13",
+      "url": "https://github.com/kubernetes-sigs/metrics-server/releases/download/metrics-server-helm-chart-3.13.1/metrics-server-3.13.1.tgz",
+      "version": "3.13.1"
+    }
+  ],
+  "prometheus": [
+    {
+      "id": "market-prometheus-63b0eb0c8704",
+      "sha256": "63b0eb0c87046faace1e32b00da71317d7e2f4849a5eb0cde0c73c2f2e6b2db7",
+      "url": "https://github.com/prometheus-community/helm-charts/releases/download/prometheus-31.2.0/prometheus-31.2.0.tgz",
+      "version": "31.2.0"
+    },
+    {
+      "id": "market-prometheus-7ffdde9e4138",
+      "sha256": "7ffdde9e4138f8d5b150323b8ebd6bd0faedc8d631da67ee95307d1bd656af0a",
+      "url": "https://github.com/prometheus-community/helm-charts/releases/download/prometheus-31.1.0/prometheus-31.1.0.tgz",
+      "version": "31.1.0"
+    }
+  ],
+  "tekton": [
+    {
+      "id": "market-tekton-837ed301e4a4",
+      "sha256": "837ed301e4a449818a7e23d05ba6cdbc60dc6102895d404ed4bb88a8499b2272",
+      "url": "https://github.com/tektoncd/operator/releases/download/v0.82.2/release.yaml",
+      "version": "v0.82.2"
+    },
+    {
+      "id": "market-tekton-008baafdbda0",
+      "sha256": "008baafdbda08b45b5ef05fd03e613dd1bf6ed7ed0e63e663e8ed3a637327d36",
+      "url": "https://github.com/tektoncd/operator/releases/download/v0.81.5/release.yaml",
+      "version": "v0.81.5"
+    }
+  ],
+  "traefik": [
+    {
+      "id": "market-traefik-986772bf9838",
+      "sha256": "986772bf983897d8caef5bbe0e1b0672d14ab3fcf5ab74ff5c21be69307ada71",
+      "url": "https://traefik.github.io/charts/traefik/traefik-43.2.0.tgz",
+      "version": "43.2.0"
+    },
+    {
+      "id": "market-traefik-301a57a778c4",
+      "sha256": "301a57a778c4ad7130dfe6bd13a5ed6c546551b9a22df45cc90a3fb206acf53f",
+      "url": "https://traefik.github.io/charts/traefik/traefik-43.1.0.tgz",
+      "version": "43.1.0"
+    }
+  ],
+  "trivy-operator": [
+    {
+      "id": "market-trivy-operator-4a0ba2c97dd5",
+      "sha256": "4a0ba2c97dd546fad3d4cd13ebe8139b007876a30904ad50e92b779017bd8aca",
+      "url": "https://github.com/aquasecurity/helm-charts/releases/download/trivy-operator-0.39.0/trivy-operator-0.39.0.tgz",
+      "version": "0.39.0"
+    },
+    {
+      "id": "market-trivy-operator-9c1de16f159b",
+      "sha256": "9c1de16f159bb9e1fca820b43cd7c5b1475fa869c2ce90541db0e747e8a4c674",
+      "url": "https://github.com/aquasecurity/helm-charts/releases/download/trivy-operator-0.38.1/trivy-operator-0.38.1.tgz",
+      "version": "0.38.1"
+    }
+  ],
+  "velero": [
+    {
+      "id": "market-velero-faf074aacc58",
+      "sha256": "faf074aacc580ddffa63e85582cafd54b3dde018442af9623a710a3825f644b8",
+      "url": "https://github.com/vmware-tanzu/helm-charts/releases/download/velero-12.2.5/velero-12.2.5.tgz",
+      "version": "12.2.5"
+    },
+    {
+      "id": "market-velero-7b2d6405e355",
+      "sha256": "7b2d6405e3552086983645c7994220f1e47b410e9bf46041adf92a7289700e7e",
+      "url": "https://github.com/vmware-tanzu/helm-charts/releases/download/velero-12.2.4/velero-12.2.4.tgz",
+      "version": "12.2.4"
+    }
+  ],
+  "zot": [
+    {
+      "id": "market-zot-6c5b52fbcfbd",
+      "sha256": "6c5b52fbcfbd8c65b9a3c7f3a5c8644b94de0da4903bd5392dcf4bf823685121",
+      "url": "https://github.com/project-zot/helm-charts/releases/download/zot-0.2.0/zot-0.2.0.tgz",
+      "version": "0.2.0"
+    },
+    {
+      "id": "market-zot-a3b7cefd23d6",
+      "sha256": "a3b7cefd23d6e7326ace40f27d619900d4427953d7637d1816b5757b5621a785",
+      "url": "https://github.com/project-zot/helm-charts/releases/download/zot-0.1.139/zot-0.1.139.tgz",
+      "version": "0.1.139"
+    }
+  ]
+}
