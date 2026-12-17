@@ -1,18 +1,18 @@
 # KI² Console
 
-**v0.2.0-beta.1 · Go 기반 베타 개발 브랜치**
+[![KI² Console 시연 · Pod 상태부터 전용 vCluster 실습까지](docs/images/ki2-playground.gif)](https://play-ki2.dustbox.kr/)
 
-KI² Console은 웹에서 Kubernetes 자원을 조회하고 변경하는 관리 콘솔입니다. 터미널랩에서 로그인한 계정으로 접속하거나 인증 프록시를 통해 독립 실행할 수 있습니다.
+**[15분 실습 시작](https://play-ki2.dustbox.kr/)　·　[읽기 전용 콘솔](https://play-ki2.dustbox.kr/console/)　·　[릴리스 현황](docs/releases/README.md)**
 
-[이전 알파 릴리스 안내](docs/releases/v0.2.0-alpha.5.md) · [설치 방법](docs/deployment.md) · [터미널랩 연동](docs/portal-alpha2.md) · [변경 이력](CHANGELOG.md)
+브라우저에서 Kubernetes 자원을 관리하고 배포와 장애 대응을 한곳에서 진행합니다. 위 17초 GIF는 읽기 전용 콘솔의 Pod·Deployment·Service 화면과 Playground의 ConfigMap 생성·삭제 실습을 차례로 보여줍니다.
 
-## 베타 기능 미리보기
+| 목적 | 시작하기 |
+| --- | --- |
+| 설치 없이 화면 둘러보기 | [콘솔 데모](https://play-ki2.dustbox.kr/console/)에서 실행 자원과 서비스 상태를 확인하세요. 화면에 표시된 버전은 beta.2입니다. |
+| 직접 자원 만들기 | [Playground](https://play-ki2.dustbox.kr/)에서 실습 시작 → ConfigMap 생성 → 다시 조회 → 삭제 → 실습 종료 순서로 진행하세요. |
+| 내 클러스터 연결 | [Helm 설치](docs/deployment.md) 또는 [터미널랩 SSO](docs/terminal-lab.md)를 선택하세요. |
 
-![KI² Console 베타 기능 미리보기 GIF](docs/images/ki2-beta-demo.gif)
-
-[GIF 크게 보기](docs/images/ki2-beta-demo.gif) · [전체 영상 재생](https://tangt64.github.io/ki2-console/) · [MP4 다운로드](https://github.com/tangt64/ki2-console/releases/download/preview-beta-20261215/ki2-console-beta-preview-ko.mp4) · [구간별 안내](https://github.com/tangt64/ki2-console/releases/tag/preview-beta-20261215)
-
-전체 영상은 1분 23초 분량이며 한국어 자막과 함께 소리 없이 재생됩니다. 로컬 kind 환경에서 촬영한 화면입니다.
+**v0.2.0-beta.3은 공개 검증 중인 후보입니다.** [변경 사항과 제한](docs/releases/v0.2.0-beta.3.md) · [변경 이력](CHANGELOG.md) · [기존 83초 영상](https://tangt64.github.io/ki2-console/) · [GIF 원본](docs/images/ki2-playground.gif)
 
 ## 실제 클러스터에서 할 수 있는 작업
 
@@ -35,7 +35,7 @@ KI² Console은 웹에서 Kubernetes 자원을 조회하고 변경하는 관리 
 
 사용할 수 있는 기능은 Kubernetes 권한에 따라 달라집니다. 기본 교육용 역할에는 조회 권한만 부여합니다. 삭제 미리보기에서는 대상과 권한을 확인하며, 사용자가 확인한 뒤에만 삭제를 요청합니다.
 
-## 데모 실행
+## 이전 버전의 로컬 데모 실행
 
 Node.js 22 이상에서 다음 명령을 실행하세요.
 
@@ -52,7 +52,7 @@ npm run demo
 
 독립 실행 시 `KI2_API`에 신뢰할 Kubernetes API 주소를 설정하고 인증 프록시에서 사용자별 토큰을 전달하세요. 제공 이미지의 독립 서버는 Node.js 없이 실행됩니다. 소스에서 실행할 때는 Linux 저장소 루트에서 `npm ci --ignore-scripts`로 xterm 파일을 준비한 후 `go run ./cmd/api` 또는 `npm start`로 Go 서버를 시작합니다. Go 1.26 기반 서버는 Helm 4.2.0 SDK를 사용합니다. 과거 화면을 확인하려면 `npm run demo`를 실행합니다.
 
-터미널랩에서는 기존 로그인 세션을 사용합니다. [SSO 및 자동 설치 안내](docs/portal-alpha2.md)와 [알파 버전의 권한 설정](docs/releases/v0.2.0-alpha.5.md)을 함께 확인하세요.
+터미널랩에서는 기존 로그인 세션을 사용합니다. [SSO 연결 및 권한 검증 절차](docs/terminal-lab.md)를 확인하세요.
 
 ## 프로젝트 안내
 
