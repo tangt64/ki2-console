@@ -1,0 +1,44 @@
+{{- if not (regexMatch "^ki2-play-[a-f0-9]{16}$" .Release.Namespace) }}
+{{- fail "Use a new ki2-play- namespace with a 16 digit random hex suffix" }}
+{{- end }}
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: session
+  namespace: {{ .Release.Namespace }}
+spec:
+  hard:
+    limits.cpu: "1"
+    limits.memory: 2Gi
+    requests.storage: 2Gi
+    pods: "10"
+    persistentvolumeclaims: "2"
+    services.nodeports: "0"
+    services.loadbalancers: "0"
+---
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: defaults
+  namespace: {{ .Release.Namespace }}
+spec:
+  limits:
+  - type: Container
+    default: {cpu: 100m, memory: 192Mi}
+    defaultRequest: {cpu: 50m, memory: 64Mi}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+  namespace: {{ .Release.Namespace }}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: sample
+  namespace: {{ .Release.Namespace }}
+automountServiceAccountToken: false
