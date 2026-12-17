@@ -1,0 +1,126 @@
+name: GHCR release
+
+on:
+  push:
+    tags: ['v*']
+    branches: [beta]
+    paths:
+      - '.github/workflows/ghcr.yml'
+      - '.github/workflows/verify.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ghcr-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/tangt64/ki2-console
+
+jobs:
+  validate:
+    if: github.repository == 'tangt64/ki2-console' && !github.event.deleted
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: check
+        name: 태그·소스·차트 버전 대조
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./package.json').version")
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            [[ "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(alpha|beta|rc)\.(0|[1-9][0-9]*))?$ ]]
+            [[ "$GITHUB_REF_NAME" == "v$version" ]]
+            git merge-base --is-ancestor HEAD origin/beta
+            grep -Fx "version: $version" deploy/helm/ki2-console/Chart.yaml
+            grep -Fx "appVersion: $version" deploy/helm/ki2-console/Chart.yaml
+            grep -Fq "v$version" web/live.html
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  tests:
+    needs: validate
+    if: github.ref_type == 'tag'
+    uses: ./.github/workflows/verify.yml
+
+  build:
+    needs: [validate, tests]
+    if: >-
+      always() && !cancelled() && needs.validate.result == 'success' &&
+      (github.ref_type == 'branch' || needs.tests.result == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
+    env:
+      VERSION: ${{ needs.validate.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Linux AMD64 이미지 빌드
+        run: |
+          set -euo pipefail
+          docker build --platform linux/amd64 -f Containerfile \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" \
+            --label "org.opencontainers.image.version=$VERSION" \
+            -t "$IMAGE:$VERSION" .
+      - name: 기존 공개 버전 보호
+        if: github.ref_type == 'tag'
+        run: |
+          set -euo pipefail
+          token=$(curl -fsS 'https://ghcr.io/token?service=ghcr.io&scope=repository:tangt64/ki2-console:pull' | jq -er .token)
+          echo "::add-mask::$token"
+          code=$(curl -sS -I -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $token" \
+            -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json, application/vnd.docker.distribution.manifest.list.v2+json' \
+            "https://ghcr.io/v2/tangt64/ki2-console/manifests/$VERSION")
+          [[ "$code" == 404 ]] || { echo "게시 중단 (HTTP $code)"; exit 1; }
+      - id: push
+        if: github.ref_type == 'tag'
+        name: 릴리스 버전만 GHCR에 게시
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          export DOCKER_CONFIG="$(mktemp -d)"
+          trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE:$VERSION"
+          ref=$(docker image inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$VERSION")
+          digest=${ref##*@}
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+  anonymous-pull:
+    needs: [validate, build]
+    if: github.ref_type == 'tag' && needs.build.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: {}
+    env:
+      VERSION: ${{ needs.validate.outputs.version }}
+      DIGEST: ${{ needs.build.outputs.digest }}
+    steps:
+      - name: 새 실행기에서 인증 없이 다운로드 및 digest 확인
+        run: |
+          set -euo pipefail
+          export DOCKER_CONFIG="$(mktemp -d)"
+          for attempt in 1 2 3; do
+            if docker pull "$IMAGE:$VERSION"; then break; fi
+            sleep 10
+          done
+          docker image inspect --format '{{json .RepoDigests}}' "$IMAGE:$VERSION" |
+            jq -e --arg ref "$IMAGE@$DIGEST" 'index($ref) != null'
+          docker pull "$IMAGE@$DIGEST"
+          echo "Anonymous pull verified: $IMAGE:$VERSION ($DIGEST)" >> "$GITHUB_STEP_SUMMARY"
