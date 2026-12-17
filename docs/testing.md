@@ -2,11 +2,12 @@
 
 ## 자동 검사
 
-Node.js 22 이상과 Helm을 준비한 뒤 저장소 루트에서 실행하세요.
+Go 1.26, Node.js 22 이상과 Helm을 준비한 뒤 저장소 루트에서 실행하세요.
 
 ```sh
 npm ci --ignore-scripts
 npm test
+go test -race ./...
 helm lint deploy/helm/ki2-console
 helm template ki2 deploy/helm/ki2-console --namespace ki2-system --include-crds
 ```
@@ -34,4 +35,8 @@ node tests/browser.cjs
 4. 삭제 미리보기 직후 객체가 유지되고 확인 후에만 삭제되는지 확인합니다.
 5. 감사 로그가 지정한 위치에 남고 민감 정보가 포함되지 않는지 확인합니다.
 
-실제 클러스터에서 확인한 범위는 [릴리스 안내](releases/v0.1.0-alpha.5.md)를 참조하세요.
+실제 클러스터에서 확인한 범위는 [릴리스 안내](releases/README.md)를 참조하세요.
+
+## 공개 실습 회귀 검사
+
+격리된 두 브라우저에서 같은 이름의 ConfigMap을 만들고 각자 다른 값이 유지되는지 확인합니다. 한 세션의 만료와 요청 제한이 다른 세션을 끊지 않아야 합니다. 네트워크 격리와 긴급 중단은 전용 시험 환경에서 검증하고 잔여 자원을 확인합니다.

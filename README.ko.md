@@ -1,19 +1,19 @@
 # KI² Console
 
-멀티 클러스터와 배포 흐름을 체험하는 데모, 실제 Kubernetes 자원 18종을 관리하는 API, 선언형 설치용 Operator가 들어 있습니다. 현재 단계는 **0.2.0-alpha.5**입니다.
+[![KI² Console 시연 · Pod 상태부터 전용 vCluster 실습까지](docs/images/ki2-playground.gif)](https://play-ki2.dustbox.kr/)
 
-## 데모 시작
+**[15분 실습 시작](https://play-ki2.dustbox.kr/)　·　[읽기 전용 콘솔](https://play-ki2.dustbox.kr/console/)　·　[릴리스 현황](docs/releases/README.md)**
 
-Node.js 22 이상에서 `npm ci --ignore-scripts` 후 `npm run demo` 실행 후 http://127.0.0.1:8080 을 엽니다. 오프라인에서는 web 폴더가 함께 있는 상태로 [데모](prototype/index.html)를 열 수 있습니다. 계정을 고르면 예시 비밀번호가 채워집니다. 인증 코드 예시는 123456입니다. 실제 암호나 kubeconfig를 넣지 마세요.
+브라우저에서 Kubernetes 자원을 관리하고 배포와 장애 대응을 한곳에서 진행합니다. 위 17초 GIF는 읽기 전용 콘솔의 Pod·Deployment·Service 화면과 Playground의 ConfigMap 생성·삭제 실습을 차례로 보여줍니다.
 
-- admin으로 플랫폼 운영을 열면 클러스터 점검, 인증서, 유지보수, Deployment 일괄 작업, Gateway와 DNS, 스냅샷, 비용과 최적화, 감사 로그, 변경 승인, 이전 계획을 확인할 수 있습니다.
-- dev01의 운영 환경에서는 본인 파이프라인 이력만 조회합니다. Tekton 권한 템플릿은 사용자 및 권한 메뉴에 있습니다.
-- YAML Studio에서 문서를 생성하고 CI/CD에서 빌드, Zot 등록, Flux 변경 요청을 체험합니다. 콘솔에서 실행한 명령, 설치, 승인, 모니터링, AI 분석은 모두 예시입니다.
-- 화면 상단에서 테마와 주요 메뉴 언어, 개인별 개요 표시 항목을 설정합니다. 영어 번역은 주요 탐색 메뉴에 한정합니다. 화면 설정만 해당 브라우저에 저장합니다.
-- 클러스터 이전은 Deployment와 Service, Ingress의 대상 변경 요청을 생성합니다. 볼륨 데이터와 실제 트래픽은 이전하지 않습니다.
+| 목적 | 시작하기 |
+| --- | --- |
+| 설치 없이 화면 둘러보기 | [콘솔 데모](https://play-ki2.dustbox.kr/console/)에서 실행 자원과 서비스 상태를 확인하세요. 화면에 표시된 버전은 beta.2입니다. |
+| 직접 자원 만들기 | [Playground](https://play-ki2.dustbox.kr/)에서 실습 시작 → ConfigMap 생성 → 다시 조회 → 삭제 → 실습 종료 순서로 진행하세요. |
+| 내 클러스터 연결 | [Helm 설치](docs/deployment.md) 또는 [터미널랩 SSO](docs/terminal-lab.md)를 선택하세요. |
 
-## 클러스터 연결
+**v0.2.0-beta.3은 공개 검증 중인 후보입니다.** [변경 사항과 제한](docs/releases/v0.2.0-beta.3.md) · [변경 이력](CHANGELOG.md) · [기존 83초 영상](https://tangt64.github.io/ki2-console/) · [GIF 원본](docs/images/ki2-playground.gif)
 
-[배포 가이드](docs/deployment.md)에 따라 운영 서버와 Operator를 별도로 검증합니다. 데모와 실제 서버는 서로 다른 진입점을 사용합니다. Kubernetes RBAC에 따라 자원 변경, 로그·웹 터미널, Deployment 제어와 Helm 관리를 사용할 수 있습니다. 로그인 프록시와 Kubernetes OIDC 설정은 운영 환경에서 제공합니다.
+## 한국어 운영 문서
 
-[터미널랩 SSO 및 자동 설치](docs/portal-alpha2.md) · [릴리스 안내](docs/releases/v0.2.0-alpha.5.md) · [검증](docs/testing.md) · [업로드 준비](docs/publishing.md) · [남은 범위](ROADMAP.md)
+[기능 및 인증 설정](README.md) · [검증 절차](docs/testing.md) · [보안 정책](SECURITY.md) · [개발 계획](ROADMAP.md)
