@@ -57,4 +57,20 @@ func TestDiagnosisUsesAuthorizedPodSummary(t *testing.T) {
 	if status, result := c.diagnosePod(t.Context(), b); status != 200 || result["answer"] != "확인할 지표입니다." || calls.Load() != 1 {
 		t.Fatalf("allowed request: status=%d calls=%d", status, calls.Load())
 	}
+	b.Action = "guide"
+	if status, _ := c.guide(t.Context(), builtIn("pods"), b); status != 200 || calls.Load() != 2 {
+		t.Fatalf("guide summary: status=%d calls=%d", status, calls.Load())
+	}
+	b.Namespace = "other"
+	if status, _ := c.guide(t.Context(), builtIn("pods"), b); status != 403 || calls.Load() != 2 {
+		t.Fatalf("guide RBAC: status=%d calls=%d", status, calls.Load())
+	}
+	b.Input = "token: private"
+	if status, _ := c.guide(t.Context(), builtIn("pods"), b); status != 400 || calls.Load() != 2 {
+		t.Fatal("guide forwarded credential")
+	}
+	t.Setenv("KI2_DIAGNOSIS_LLM_URL", "https://external.invalid/v1/chat/completions")
+	if status, _ := c.guide(t.Context(), builtIn("pods"), b); status != 503 {
+		t.Fatal("guide accepted external endpoint")
+	}
 }

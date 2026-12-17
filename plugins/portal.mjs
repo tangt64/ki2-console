@@ -1,4 +1,5 @@
 import {membership,teamOperation,needsCleanup,cleanupAccess} from './team.mjs'
+import {portalSampling} from './portal-sampling.mjs'
 import {operationsWorker,usesGo} from './go-operations.mjs'
 import {goList} from './go-list.mjs'
 import {sameOrigin,xterm,noVNCAssets} from '../server/assets.mjs'
@@ -17,10 +18,13 @@ const invalid = r => !r || /delet|fail|error|reject/i.test(r.status)
 
 export function portal({ root, chart, image, find, inspect, context, authorize, audit, lock,
   deploy = install, client = portalClient, goBinary = process.env.KI2_GO_BINARY, now = Date.now, onReady, existingIds = [],
-  pullSecret = '', allNamespaces = false, reconcileBinding = false, resolveGroups }) {
+  pullSecret = '', allNamespaces = false, reconcileBinding = false, resolveGroups, scaleSession }) {
   if (!imageOK(image)) throw Error('KI2_CONSOLE_IMAGE requires a registry digest')
   const apiClient=readFileSync(new URL('../web/live.html',import.meta.url),'utf8').match(/data-api-client="([a-zA-Z0-9.-]+)"/)?.[1]??'v0.2.0-beta.1'
   const go=goBinary?operationsWorker(goBinary):null
+  const sampling=portalSampling({now,session:go&&scaleSession,read:id=>read(id),find,authorize,inspect,context,
+    member:membership,run:(...args)=>go.run(...args),
+    lease:(id,uid,m,ns)=>({path:resolve(file(id)),uid,key:m.key,epoch:m.epochs?.[ns]||''})})
   mkdirSync(root,{recursive:true,mode:0o700})
   const file = id => join(root,String(id)+'.json')
   const read = id => {
@@ -208,6 +212,9 @@ export function portal({ root, chart, image, find, inspect, context, authorize, 
             return res.end()
           }
           if(!stillAllowed())return res.sendStatus(403)
+          if(status===200&&['cluster-info','scale-history'].includes(req.body.action)&&data&&(!owner||!resolveGroups)){
+            data.portalBackground=sampling.add({id,uid:row.uid,user:actorId,sessionID:req.sessionID,key:member?.key,body:req.body})
+          }
           return res.status(status).json(data)
         }
         const local=['poll','close','audit','catalog'].includes(req.body?.action)
@@ -235,6 +242,10 @@ export function portal({ root, chart, image, find, inspect, context, authorize, 
       }
       if(action==='vnc-asset')return res.type('js').send(readFileSync(assetFile))
       const asset = ({'yaml-js':'yaml-editor.js','yaml-css':'yaml-editor.css',html:'live.html'})[action] ?? 'live.js'
+      if(go&&owner&&action==='html'){
+        const html=readFileSync(new URL('../web/live.html',import.meta.url),'utf8')
+        return res.type('html').send(html.replace('<body ','<body data-cluster-provider="terminal-lab" '))
+      }
       if(!go&&action==='html')return res.type('html').send(readFileSync(new URL('../web/live.html',import.meta.url),'utf8').replace(' data-backend="go"',''))
       return res.type(asset.split('.')[1]).send(readFileSync(new URL('../web/'+asset,import.meta.url)))
     } catch { if(res.headersSent)return res.end();return res.sendStatus(503) }
@@ -275,5 +286,5 @@ export function portal({ root, chart, image, find, inspect, context, authorize, 
     }
     app.get(base+'/api/v1/:resource',auth,handle('list'))
   }
-  return {enqueue,tick,decorate,register,close:()=>go?.close()}
+  return {enqueue,tick,decorate,register,close:()=>{sampling.close();go?.close()}}
 }

@@ -209,6 +209,15 @@ func (e *engine) operate(ctx context.Context, c cluster, actor string, b input) 
 	if actor == "" {
 		return upstream(401)
 	}
+	ctx = context.WithValue(ctx, aiActorKey{}, actor)
+	if b.Action == "ai-usage" {
+		admin := aiOwner(ctx) != ""
+		stats := modelQueue.snapshot(aiUser(ctx), admin)
+		if admin {
+			stats["gpu"] = aiGPUs(ctx)
+		}
+		return 200, stats
+	}
 	if b.Action == "audit" {
 		if e.state != nil {
 			rows, err := e.state.history(actor)
@@ -297,7 +306,20 @@ func (e *engine) operate(ctx context.Context, c cluster, actor string, b input) 
 		}
 		return 200, obj{"ok": true}
 	}
+	if b.Action == "guide" || b.Action == "pipelineplan" || b.Action == "monitor" || b.Action == "diagnose-pod" {
+		selected, ok := aiSelect(ctx)
+		if !ok && b.Action != "monitor" {
+			return failure(503, "선택한 AI 연결을 확인하세요.")
+		}
+		if ok {
+			ctx = selected
+		}
+	}
 	switch b.Action {
+	case "ai-capability":
+		return 200, obj{"manage": aiOwner(ctx) != ""}
+	case "ai-services":
+		return aiManage(ctx, b.Input)
 	case "repositorycharts":
 		return c.helmRepositoryCharts(ctx, b)
 	case "pipelineplan":
@@ -319,6 +341,16 @@ func (e *engine) operate(ctx context.Context, c cluster, actor string, b input) 
 		return c.pvcBrowse(ctx, b)
 	case "servicebackends", "pvcpods":
 		return c.relatedResource(ctx, b)
+	case "node-cordon", "node-uncordon", "node-drain":
+		if err := e.record(actor, b, "node-review", 102); err != nil {
+			return failure(502, "감사 기록 저장 실패")
+		}
+		stage = "apply"
+		return c.manageNode(ctx, b)
+	case "scale-risk":
+		return 200, obj{"report": c.scaleRisk(ctx, b.Namespace, nil)}
+	case "cluster-preflight":
+		return c.lifecycle(ctx)
 	case "topologyflows":
 		return c.topologyFlows(ctx, b.Namespace)
 	case "topology":
@@ -341,7 +373,7 @@ func (e *engine) operate(ctx context.Context, c cluster, actor string, b input) 
 	}
 	if b.Action == "monitor" {
 		code, data := c.monitor(ctx, b.Namespace, b.IncludeNodes, b.EventUID)
-		if endpoint, _ := diagnosisEndpoint(); code == 200 && endpoint != nil {
+		if endpoint, _ := diagnosisEndpoint(ctx); code == 200 && endpoint != nil {
 			data["diagnosisLLM"] = true
 		}
 		if code == 200 && b.IncludeNodes {
@@ -417,6 +449,9 @@ func (e *engine) operate(ctx context.Context, c cluster, actor string, b input) 
 		}
 		checks.Wait()
 		return 200, obj{"kind": r.Kind, "namespace": b.Namespace, "name": b.Name, "items": items}
+	}
+	if b.Action == "guide" {
+		return c.guide(ctx, r, b)
 	}
 	if b.Action == "template" {
 		template := c.studioTemplate(ctx, r, b.Namespace)
@@ -609,7 +644,11 @@ func (e *engine) operate(ctx context.Context, c cluster, actor string, b input) 
 	if b.Action == "restart" || b.Action == "scale" || b.Action == "rollback" || b.Action == "revisions" {
 		stateful := b.Resource == "statefulsets" && (b.Action == "scale" || b.Action == "restart")
 		daemon := b.Resource == "daemonsets" && b.Action == "restart"
-		if b.Resource != "deployments" && !stateful && !daemon {
+		standalone := b.Resource == "replicasets" && b.Action == "scale"
+		if standalone && controllerName(current) != "" {
+			return failure(409, "상위 컨트롤러에서 복제본을 조정하세요.")
+		}
+		if b.Resource != "deployments" && !stateful && !daemon && !standalone {
 			return upstream(400)
 		}
 		desired = current
@@ -623,6 +662,9 @@ func (e *engine) operate(ctx context.Context, c cluster, actor string, b input) 
 		case "scale":
 			if b.Replicas == nil || *b.Replicas < 0 {
 				return upstream(400)
+			}
+			if b.ExpectedReplicas != nil && int64(*b.ExpectedReplicas) != num(current, "spec.replicas", 1) {
+				return failure(409, "복제본 수가 변경됐습니다. 새로고침 후 다시 시도하세요.")
 			}
 			spec["replicas"] = *b.Replicas
 		case "restart":
@@ -687,6 +729,7 @@ func (e *engine) operate(ctx context.Context, c cluster, actor string, b input) 
 		p.method = "DELETE"
 		p.payload = wire(obj{"apiVersion": "v1", "kind": "DeleteOptions", "preconditions": obj{"uid": uid, "resourceVersion": rv}})
 	}
+	risk := ""
 	after := ""
 	if p.method != "DELETE" {
 		dry, st := p.send(ctx, c, true)
@@ -694,12 +737,15 @@ func (e *engine) operate(ctx context.Context, c cluster, actor string, b input) 
 			return upstream(st)
 		}
 		after = clean(dry)
+		if (r.Kind == "HorizontalPodAutoscaler" && r.Version == "autoscaling/v2") || (r.Kind == "VerticalPodAutoscaler" && r.Version == "autoscaling.k8s.io/v1") {
+			risk = c.scaleRisk(ctx, b.Namespace, dry)
+		}
 	}
 	issued = e.save(p)
 	if issued == "" {
 		return upstream(429)
 	}
-	return 200, obj{"ticket": issued, "before": before, "after": after, "name": b.Name}
+	return 200, obj{"ticket": issued, "before": before, "after": after, "name": b.Name, "scaleRisk": risk}
 }
 func ensure(m obj, k string) obj {
 	v := object(m[k])

@@ -61,6 +61,11 @@ func (e *engine) handle(w http.ResponseWriter, r *http.Request, base rest.Config
 		reply(w, code, data)
 		return
 	}
+	if b.Action == "cluster-info" || b.Action == "scale-history" {
+		code, data := c.scaleInfo(ctx, &base, b)
+		reply(w, code, data)
+		return
+	}
 	if b.Action == "notifications" {
 		code, data := noticeAPI(ctx, &base, b.Input)
 		reply(w, code, data)
@@ -144,10 +149,13 @@ func (e *engine) portal(p portalRequest) (int, obj) {
 		}
 		ctx = context.WithValue(ctx, accessDeadlineKey{}, end)
 	}
+	if p.Body.Action == "cluster-info" || p.Body.Action == "scale-history" {
+		return c.scaleInfo(context.WithValue(ctx, noticePrincipal{}, fmt.Sprintf("portal:%d", p.UserID)), cfg, p.Body)
+	}
 	if p.Body.Action == "notifications" {
 		return noticeAPI(context.WithValue(ctx, noticePrincipal{}, fmt.Sprintf("portal:%d", p.UserID)), cfg, p.Body.Input)
 	}
-	return e.operate(ctx, c, hash(fmt.Sprintf("%d:%s:%s", p.UserID, p.Server, p.Actor)), p.Body)
+	return e.operate(context.WithValue(ctx, noticePrincipal{}, fmt.Sprintf("portal:%d", p.UserID)), c, hash(fmt.Sprintf("%d:%s:%s", p.UserID, p.Server, p.Actor)), p.Body)
 }
 func portalOps() error {
 	engine := newEngine(os.Stderr)

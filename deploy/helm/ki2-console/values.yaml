@@ -1,4 +1,4 @@
-image: registry.example.invalid/ki2/console:0.2.0-beta.1
+image: registry.example.invalid/ki2/console:0.2.0-beta.2
 createInstance: true
 marketMirror: "" # HTTPS base path, archives keyed by SHA-256
 replicas: 1

@@ -14,8 +14,8 @@ type pipelineStep struct {
 }
 
 func (c cluster) pipelinePlan(ctx context.Context, b input) (int, obj) {
-	endpoint, model := diagnosisEndpoint()
-	if endpoint == nil || (endpoint.Hostname() != "127.0.0.1" && endpoint.Hostname() != "::1") {
+	endpoint, model := diagnosisEndpoint(ctx)
+	if endpoint == nil || (!aiConfigured(ctx) && endpoint.Hostname() != "127.0.0.1" && endpoint.Hostname() != "::1") {
 		return failure(503, "로컬 LLM 연결을 설정하세요.")
 	}
 	prompt := strings.TrimSpace(b.Input)

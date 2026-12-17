@@ -44,6 +44,16 @@ test('터미널랩 초대 수락, 그룹, 권한 부여·회수 및 프로젝트
  assert.equal((await run(13,'accept')).status,403)
  allowed=true
  assert.equal((await run(13,'accept')).active,true)
+ // Use the same signed-in membership fixture to verify the HTML capability marker.
+ const live=portal({root,now:()=>clock,image:'registry.test/console@sha256:'+'1'.repeat(64),goBinary:process.execPath,
+  find:async()=>row,inspect:async()=>({uid:'cluster-one',status:'create_complete'}),authorize:async()=>allowed})
+ t.after(()=>live.close())
+ let show
+ live.register({get:(path,...handlers)=>{if(path.endsWith('/ki2/'))show=handlers.at(-1)},post(){}})
+ const htmlFor=id=>show({params:{id:'7'},user:{id},headers:{}},{set(){},type:()=>({send:s=>String(s)}),sendStatus:s=>s})
+ assert.match(await htmlFor(12),/data-cluster-provider="terminal-lab"/)
+ assert.doesNotMatch(await htmlFor(13),/data-cluster-provider="terminal-lab"/)
+ assert.equal(await htmlFor(14),404)
  assert.equal((await run(13,'invite',{user:14})).status,403)
  await run(12,'read')
  const invalidStream=await routes.operations({sessionID:'s',params:{id:'7'},user:{id:13},headers:{'x-ki2-action':'1','content-type':'application/json'},body:{action:'exec',resource:'pods',namespace:'team',name:'bad/name',container:'probe'}},{set(){},sendStatus:n=>n,status:n=>({json:()=>n})})

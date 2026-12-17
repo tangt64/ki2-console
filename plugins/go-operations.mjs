@@ -4,7 +4,7 @@ import {isAbsolute} from 'node:path'
 import {createInterface} from 'node:readline'
 import {createHash} from 'node:crypto'
 
-const goActions=new Set(['exec','log','vmconsole','vmvnc','searchlogs','runpods','snapshotschedules','topology','topologyflows','servicebackends','pvcpods','pvcbrowse','secretmetadata','secretcreate','secretrotate','secretdelete','permissions','namespacerules','registry','registrytags','registrydetail','imagesecurity','pipelineplan','repositorycharts','monitor','diagnose-pod','watch','catalog','releases','history','install','upgrade','helmRollback','uninstall','create','read','update','apply','delete','list','discover','template','audit','notifications','restart','scale','rollback','revisions'])
+const goActions=new Set(['exec','log','vmconsole','vmvnc','searchlogs','runpods','snapshotschedules','topology','scale-risk','node-cordon','node-uncordon','node-drain','cluster-preflight','cluster-info','scale-history','topologyflows','servicebackends','pvcpods','pvcbrowse','secretmetadata','secretcreate','secretrotate','secretdelete','permissions','namespacerules','registry','registrytags','registrydetail','imagesecurity','pipelineplan','repositorycharts','monitor','guide','diagnose-pod','watch','catalog','releases','history','install','upgrade','helmRollback','uninstall','create','read','update','apply','delete','list','discover','template','audit','notifications','restart','scale','rollback','revisions'])
 export function usesGo(body){
  if(body?.action==='poll'||body?.action==='close')return typeof body.id==='string'&&(body.id.startsWith('go-log-')||body.id.startsWith('go-exec-')||body.id.startsWith('go-vmconsole-')||body.id.startsWith('go-vmvnc-'))
  return goActions.has(body?.action)||(body?.action==='confirm'&&String(body.ticket).startsWith('go-'))
@@ -50,7 +50,7 @@ export function operationsWorker(binary,watch=false,isolatedDiagnosis=false){
  }
  function run(conn,userID,actor,body,groups=[],accessUntil,lease,onLog){
   if(!Number.isSafeInteger(userID)||userID<1||!actor||!usesGo(body)||Object.keys(body).some(k=>k!==k.toLowerCase()))throw Error('Invalid operation')
-  if(!isolatedDiagnosis&&body.action==='diagnose-pod'){
+  if(!isolatedDiagnosis&&['diagnose-pod','guide'].includes(body.action)){
    if(diagnoses>=2)return Promise.resolve([429,{error:'다른 LLM 질의가 진행 중입니다. 잠시 후 다시 시도하세요.'}])
    const one=operationsWorker(binary,false,true);diagnoses++
    return Promise.resolve().then(()=>one.run(conn,userID,actor,body,groups,accessUntil)).finally(()=>{diagnoses--;one.close()})

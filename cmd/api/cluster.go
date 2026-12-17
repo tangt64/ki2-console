@@ -28,7 +28,7 @@ type input struct {
 	Action, Resource, Namespace, Name, YAML, Ticket, Version string
 	IncludeNodes                                             bool
 	EventUID                                                 string
-	Replicas                                                 *int32
+	Replicas, ExpectedReplicas                               *int32
 	Revision                                                 any
 }
 
@@ -101,12 +101,18 @@ func (c cluster) call(ctx context.Context, method, path string, body []byte) (ob
 	return c.callWithAccept(ctx, method, path, body, "application/json")
 }
 func (c cluster) callWithAccept(ctx context.Context, method, path string, body []byte, accept string) (obj, int) {
+	merge := method == "MERGE"
+	if merge {
+		method = "PATCH"
+	}
 	req, e := http.NewRequestWithContext(ctx, method, c.host+path, bytes.NewReader(body))
 	if e != nil {
 		return nil, 502
 	}
 	req.Header.Set("Accept", accept)
-	if method == "PATCH" {
+	if merge {
+		req.Header.Set("Content-Type", "application/merge-patch+json")
+	} else if method == "PATCH" {
 		req.Header.Set("Content-Type", "application/apply-patch+yaml")
 	} else if body != nil {
 		req.Header.Set("Content-Type", "application/json")
@@ -456,6 +462,7 @@ func (c cluster) inventory(ctx context.Context, r resource, b input) (int, obj) 
 			}
 		}
 		networkSummary(row, m, r.ID, domain)
+		scalingSummary(row, m, r.Kind)
 		if r.ID == "nodes" {
 			row["phase"] = phase("nodes", m)
 			addNodeSummary(row, m)
@@ -602,6 +609,7 @@ func (c cluster) studioTemplate(ctx context.Context, r resource, ns string) obj 
 	for _, item := range array(crd, "spec.versions") {
 		entry := object(item)
 		if str(entry, "name", "") == version {
+			result["resourceDescription"] = str(entry, "schema.openAPIV3Schema.description", "")
 			if schema, ok := field(entry, "schema.openAPIV3Schema.properties.spec").(map[string]any); ok {
 				result["specSchema"] = schema
 			}

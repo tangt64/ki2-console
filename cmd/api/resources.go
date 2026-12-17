@@ -208,6 +208,7 @@ func list(ctx context.Context, client dynamic.Interface, kind, ns, domain string
 		}
 		row := obj{"name": item.GetName(), "phase": phase(kind, item.Object)}
 		networkSummary(row, item.Object, kind, domain)
+		scalingSummary(row, item.Object, builtIn(kind).Kind)
 		if kind == "nodes" {
 			addNodeSummary(row, item.Object)
 		}

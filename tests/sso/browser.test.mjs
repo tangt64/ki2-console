@@ -4,7 +4,7 @@ import {test} from 'node:test'
 import {chromium} from 'playwright'
 import {firstPods,comparePods} from './first-pods.mjs'
 const root=new URL('https://ki2.test/api/magnum/clusters/1/ki2/')
-const version='v0.2.0-beta.1'
+const version='v0.2.0-beta.2'
 const items=[{name:'same',namespace:'one',phase:'Running'},{name:'same',namespace:'two',phase:'Running'}]
 const expected=items.map(p=>p.namespace+'/'+p.name)
 test('첫 조회와 네임스페이스 입력 폼',async t=>{

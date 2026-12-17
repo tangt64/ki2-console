@@ -87,10 +87,24 @@ func serveLocal() error {
 			page.data = []byte(strings.Replace(string(page.data), "<body ", "<body data-default-namespace=\""+namespace+"\" ", 1))
 			pageFiles["/"] = page
 		}
+		var collector *scaleCollector
+		if os.Getenv("KI2_SCALE_BACKGROUND") == "true" {
+			c, err := connect(&cfg)
+			if err != nil {
+				cancel()
+				return 0, err
+			}
+			collector = &scaleCollector{}
+			background := context.WithValue(ctx, noticePrincipal{}, "dev:"+owner+"\x00"+name)
+			go collector.run(context.WithValue(background, collectorKey{}, collector), c, &cfg)
+		}
 		handler := engine.gateway(cfg, pageFiles, os.Stdout)
 		prefix := fmt.Sprintf("/api/magnum/clusters/%d/ki2", id)
 		connections[id] = connection{name: name, owner: owner, stop: func() { cancel(); engine.streams.stop() }, handler: http.StripPrefix(prefix, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			request, cancelRequest := context.WithCancel(r.Context())
+			if collector != nil {
+				request = context.WithValue(request, collectorKey{}, collector)
+			}
 			stop := context.AfterFunc(ctx, cancelRequest)
 			defer func() { stop(); cancelRequest() }()
 			if ctx.Err() != nil {
