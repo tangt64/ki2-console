@@ -1,18 +1,31 @@
 # KI² Console
 
+**Kubernetes Made Simple** · 브라우저에서 클러스터를 살펴보고, 배포하고, 문제를 진단하세요.
+
+[설치 가이드](INSTALL.md)　·　[15분 실습](https://play-ki2.dustbox.kr/)　·　[콘솔 데모](https://play-ki2.dustbox.kr/console/)　·　[릴리스](docs/releases/README.md)
+
 [![KI² Console 시연 · Pod 상태부터 전용 vCluster 실습까지](docs/images/ki2-playground.gif)](https://play-ki2.dustbox.kr/)
 
-**[15분 실습 시작](https://play-ki2.dustbox.kr/)　·　[읽기 전용 콘솔](https://play-ki2.dustbox.kr/console/)　·　[릴리스 현황](docs/releases/README.md)**
-
-브라우저에서 Kubernetes 자원을 관리하고 배포와 장애 대응을 한곳에서 진행합니다. 위 17초 GIF는 읽기 전용 콘솔의 Pod·Deployment·Service 화면과 Playground의 ConfigMap 생성·삭제 실습을 차례로 보여줍니다.
+17초 시연은 읽기 전용 콘솔의 Pod·Deployment·Service 화면과 Playground의 ConfigMap 생성·삭제 실습을 차례로 보여줍니다.
 
 | 목적 | 시작하기 |
 | --- | --- |
 | 설치 없이 화면 둘러보기 | [콘솔 데모](https://play-ki2.dustbox.kr/console/)에서 실행 자원과 서비스 상태를 확인하세요. 화면에 표시된 버전은 beta.2입니다. |
 | 직접 자원 만들기 | [Playground](https://play-ki2.dustbox.kr/)에서 실습 시작 → ConfigMap 생성 → 다시 조회 → 삭제 → 실습 종료 순서로 진행하세요. |
-| 내 클러스터 연결 | [Helm 설치](docs/deployment.md) 또는 [터미널랩 SSO](docs/terminal-lab.md)를 선택하세요. |
+| 내 클러스터 연결 | [Helm 설치](INSTALL.md) 또는 [터미널랩 SSO](docs/terminal-lab.md)를 선택하세요. |
 
-**v0.2.0-beta.3은 공개 검증 중인 후보입니다.** [변경 사항과 제한](docs/releases/v0.2.0-beta.3.md) · [변경 이력](CHANGELOG.md) · [기존 83초 영상](https://tangt64.github.io/ki2-console/) · [GIF 원본](docs/images/ki2-playground.gif)
+## 릴리스 현황
+
+**v0.2.0-beta.3은 공개 검증 중인 후보입니다.** 기본 브랜치는 양쪽 모두 `beta`입니다. 공개 실습과 저장소에 게시된 차트·이미지의 버전이 다를 수 있습니다. 설치 전 [버전 목록](docs/releases/README.md)과 차트 정보를 대조하세요.
+
+ [변경 사항과 제한](docs/releases/v0.2.0-beta.3.md) · [변경 이력](CHANGELOG.md) · [기존 83초 영상](https://tangt64.github.io/ki2-console/) · [GIF 원본](docs/images/ki2-playground.gif)
+
+## 설치 전 알아둘 점
+
+- **독립 설치**는 일회용 초기 설정 토큰이나 기존 Secret을 사용합니다. [설치부터 첫 로그인까지](INSTALL.md)
+- **터미널랩 연동**은 포털 세션을 사용합니다. [SSO 구성과 권한 확인](docs/terminal-lab.md)
+- **자원 권한**은 Kubernetes RBAC로 제어합니다. [Pod 읽기 권한 예제](INSTALL.md#인증-방식과-자원-권한)
+- **확장 기능**은 해당 API와 구성요소가 설치되어야 합니다. CPU·메모리는 Metrics Server, 트래픽 관측은 Hubble, 가상머신은 KubeVirt가 필요합니다.
 
 ## 실제 클러스터에서 할 수 있는 작업
 

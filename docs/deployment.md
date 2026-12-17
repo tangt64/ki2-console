@@ -1,5 +1,7 @@
 # KI² Console 배포 검토
 
+[처음 설치하는 경우](../INSTALL.md) · [검증 절차](testing.md) · [릴리스](releases/README.md)
+
 ## 설치 구조
 
 [CRD](https://kubernetes.io/docs/concepts/extend-kubernetes/api-extension/custom-resources/)가 KI2Console 타입을 등록하고 [Operator](https://kubernetes.io/docs/concepts/extend-kubernetes/operator/)가 CR의 원하는 상태를 반영합니다. CRD만 등록하면 프로세스가 실행되지 않습니다.
