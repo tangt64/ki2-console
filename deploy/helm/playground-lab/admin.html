@@ -1,0 +1,72 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>초대 관리 · KI² Console beta.4</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f5f7;color:#202520;font:15px/1.55 system-ui,sans-serif;word-break:keep-all}header{background:#20221e;color:white;padding:15px 5%;display:flex;gap:12px;align-items:center}header b{background:#ffdb43;color:#222;border-radius:9px;padding:5px 9px;font-size:19px}a{color:#ffdb43;margin-left:auto}main{max-width:1050px;margin:auto;padding:30px 16px}h1,h2{margin:0 0 12px;letter-spacing:-.04em}h2{font-size:19px}p,small{color:#58625d}section,dialog{background:white;padding:24px;border-radius:16px;border:1px solid #dde2de;margin-bottom:18px}dialog{margin:auto;width:min(420px,95vw)}dialog::backdrop{background:#12171388}#login{max-width:410px;margin:8vh auto}input,select,button{border:1px solid #ced4cf;padding:10px 12px;border-radius:9px;font:inherit;background:white;color:inherit;max-width:100%}button{cursor:pointer;font-weight:650}button:hover{border-color:#665a19}button:disabled{opacity:.55;cursor:wait}.primary{background:#ffdc43;border-color:#ffdc43}.danger{color:#ad2525}label{display:grid;gap:5px;font-size:14px;font-weight:600}#login label,dialog label{margin:15px 0}#login button{width:100%}.row,.record{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.row h1,.row h2,.record strong{margin-right:auto;margin-bottom:0}.row{margin-bottom:14px}#issue{align-items:end}#issue label:first-child{flex:1;min-width:170px}.record{padding:15px 0;border-top:1px solid #ecefec}.record span{border-radius:6px;padding:4px 9px;background:#eef3ed}.record span.pending{background:#fff0b2}.record small{min-width:165px}.record button{font-size:14px;padding:6px 12px}#msg:not(:empty){padding:12px 16px;background:#fff2bd;margin:12px 0;border-radius:10px}#code{width:100%;margin:12px 0;font-family:monospace}#codebox{background:#f2f5f2;padding:15px;border-radius:12px}#msg{position:sticky;top:10px;z-index:2}button:focus-visible,input:focus-visible{outline:3px solid #5797e4}@media(max-width:640px){section{padding:16px}.record strong{min-width:60%}.record small{width:100%}header{font-size:13px}h1{font-size:24px}#issue label,#issue button{width:100%}main{padding:16px 10px}}
+</style>
+<header><b>KI²</b> Console · beta.4<a href="/">Playground로 돌아가기</a></header>
+<main><div role="status" id="msg"></div>
+<section id="login"><h1>관리자 로그인</h1><p>Playground 초대와 접근 권한을 관리합니다.</p>
+<form id="signin" method="post"><label>관리자 ID<input name="user" autocomplete="username" required></label><label>비밀번호<input type="password" name="password" autocomplete="current-password" required></label><button class="primary">로그인</button></form></section>
+<div id="panel" hidden><div class="row"><h1>초대 관리</h1><button id="change">비밀번호 변경</button><button id="logout">로그아웃</button></div>
+<section><div class="row"><h2 id="count">신청 및 접근 현황</h2><button id="refresh">새로고침</button></div><p>신청 번호를 본인과 대조한 뒤 승인하세요. 승인하면 신청한 브라우저에 실습용 코드가 발급됩니다.</p><div id="rows"></div></section>
+<section><h2>일회용 코드 직접 발급</h2><form id="issue" class="row"><label>사용자 ID<input name="name" required pattern="[a-z0-9\-]{1,32}" maxlength="32" placeholder="예: workshop-01"></label><label>코드 유효 기간<select name="ttl"><option value="900">15분</option><option value="3600" selected>1시간</option><option value="86400">하루</option></select></label><button class="primary">코드 발급</button></form>
+<div id="codebox" hidden>한 번만 표시됩니다. 대상자에게 안전하게 전달하세요.<input id="code" readonly aria-label="발급한 코드"><button id="copy">복사</button> <button id="hide">숨기기</button></div></section>
+<small>관리자 로그인은 30분간 유지됩니다. 권한 회수 후 다음 요청부터 접근이 차단됩니다. 실습 자원은 종료 또는 만료 시 정리됩니다.</small></div>
+<dialog id="pw"><h2>관리자 비밀번호 변경</h2><form method="post" id="update"><label>현재 비밀번호<input required type="password" name="password" autocomplete="current-password"></label><label>새 비밀번호 · 14자 이상<input required minlength="14" maxlength="128" type="password" name="new" autocomplete="new-password"></label><button class="primary">변경 후 로그아웃</button> <button type="button" id="cancel">취소</button></form></dialog></main>
+<script nonce="__NONCE__">
+const $=s=>document.getElementById(s),say=t=>$('msg').textContent=t
+let timer,busy=false
+function hide(){clearTimeout(timer);$('code').value='';$('codebox').hidden=true}
+function exit(){hide();$('rows').replaceChildren();$('panel').hidden=true;$('login').hidden=false;$('pw').close();document.querySelectorAll('form').forEach(f=>f.reset())}
+async function api(action,values={}){
+ const r=await fetch('/admin',{method:'POST',headers:{'Content-Type':'application/json','X-KI2-Admin':'1'},body:JSON.stringify({action,...values})})
+ if(r.status===401)exit()
+ if(!r.ok)throw Error(({401:action==='login'?'로그인 정보를 확인하세요.':'관리자 로그인이 필요합니다.',403:'현재 비밀번호와 요청 정보를 확인하세요.',409:'중복 ID 또는 변경된 신청입니다. 새로고침 후 다시 시도하세요.',429:'잠시 후 다시 시도하세요.'})[r.status]||'요청을 처리할 수 없습니다.')
+ return r.json()
+}
+async function run(fn){
+ if(busy)return
+ busy=true;say('')
+ try{await fn()}catch(e){$('pw').close();say(e.message)}finally{busy=false}
+}
+const labels={approve:'승인',reject:'거절',revoke:'권한 회수'}
+async function list(){
+ const {rows}=await api('list')
+ $('panel').hidden=false;$('login').hidden=true
+ $('count').textContent='신청 및 접근 현황 · '+rows.length+'건'
+ $('rows').replaceChildren()
+ for(const [name,state,exp] of rows){
+  const row=document.createElement('div');row.className='record'
+  function add(tag,t){const el=document.createElement(tag);el.textContent=t;row.append(el);return el}
+  add('strong',name);add('span',state).className=state==='신청'?'pending':''
+  add('small',new Date(exp*1000).toLocaleString('ko-KR')+' 만료')
+  for(const op of state==='신청'?['approve','reject']:state==='거절'?[]:['revoke']){
+   const b=add('button',labels[op]);b.className=op==='approve'?'primary':'danger'
+   b.onclick=()=>run(async()=>{if(!confirm(name+' · '+labels[op]+'하시겠습니까?'))return
+    await api(op,{name});hide();await list();say(name+' · '+labels[op]+' 완료')})
+  }
+  $('rows').append(row)
+ }
+ if(!rows.length)$('rows').textContent='현재 신청 또는 활성 권한이 없습니다.'
+}
+for(const [id,action] of [['signin','login'],['issue','issue'],['update','password']]){
+ $(id).onsubmit=e=>{e.preventDefault();run(async()=>{
+  const data=Object.fromEntries(new FormData($(id)))
+  if(id==='issue')data.ttl=Number(data.ttl)
+  if(id==='update')data.user='admin'
+  const result=await api(action,data);$(id).reset()
+  if(id==='update'){exit();say('새 비밀번호로 로그인하세요.');return}
+  if(result.code){hide();$('code').value=result.code;$('codebox').hidden=false;timer=setTimeout(hide,60000)}
+  await list()
+ })}
+}
+$('refresh').onclick=()=>run(list)
+$('logout').onclick=()=>run(async()=>{await api('logout');exit()})
+$('hide').onclick=hide
+$('copy').onclick=()=>run(async()=>{await navigator.clipboard.writeText($('code').value);say('코드를 복사했습니다.')})
+$('change').onclick=()=>$('pw').showModal()
+$('cancel').onclick=()=>{$('pw').close();$('update').reset()}
+window.addEventListener('pagehide',exit)
+run(async()=>{try{await list()}catch(e){if(e.message!=='관리자 로그인이 필요합니다.')throw e}})
+setInterval(()=>{if(!$('panel').hidden&&!$('pw').open&&!busy)run(list)},30000)
+</script></html>

@@ -1,5 +1,5 @@
 # Use the KI² Console image containing the snapshot-job command.
-image: registry.example.invalid/ki2/console:0.2.0-beta.2
+image: registry.example.invalid/ki2/console:0.2.0-beta.4
 registry:
   pullSecret: ""
 snapshotSchedules:

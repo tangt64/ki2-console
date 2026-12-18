@@ -18,3 +18,9 @@ coverage/
 
 # 로컬 작업 지침은 대소문자와 경로에 관계없이 제외
 [Aa][Gg][Ee][Nn][Tt][Ss].[Mm][Dd]
+.kube/
+*.db
+*.db-*
+*.sqlite*
+[Pp][Rr][Oo][Gg][Rr][Ee][Ss][Ss].[Mm][Dd]
+[Tt][Oo][Dd][Oo].[Mm][Dd]

@@ -1,0 +1,47 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: ki2-reaper, namespace: kube-system}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: ki2-reaper}}
+  template:
+    metadata: {labels: {app: ki2-reaper}}
+    spec:
+      serviceAccountName: ki2-janitor
+      automountServiceAccountToken: false
+      nodeSelector: {node-role.kubernetes.io/control-plane: ""}
+      tolerations:
+        - {key: node-role.kubernetes.io/control-plane, operator: Exists, effect: NoSchedule}
+      securityContext: {runAsNonRoot: true, runAsUser: 65532, fsGroup: 65532, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: cleanup
+          image: docker.io/library/python@sha256:cacea6413405af7efdaae645a67f890109dc8a3b5f138162491a2e56e87306a8
+          command: [python3, -I, -B, /code/reaper.py]
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          resources: {requests: {cpu: 10m, memory: 24Mi}, limits: {cpu: 150m, memory: 80Mi}}
+          readinessProbe:
+            exec:
+              command: ["python3","-c","import os,time,sys;sys.exit(time.time()-os.stat('/health/last').st_mtime>18)"]
+            periodSeconds: 5
+            failureThreshold: 2
+          livenessProbe:
+            exec:
+              command: ["python3","-c","import os,time,sys;sys.exit(time.time()-os.stat('/health/last').st_mtime>40)"]
+            initialDelaySeconds: 25
+            periodSeconds: 10
+            failureThreshold: 3
+          volumeMounts:
+            - {name: credentials, mountPath: /var/run/ki2, readOnly: true}
+            - {name: code, mountPath: /code, readOnly: true}
+            - {name: health, mountPath: /health}
+      volumes:
+        - name: credentials
+          projected:
+            defaultMode: 288
+            sources:
+              - serviceAccountToken: {path: token, expirationSeconds: 600}
+              - configMap:
+                  name: kube-root-ca.crt
+                  items: [{key: ca.crt, path: ca.crt}]
+        - {name: code, configMap: {name: ki2-reaper}}
+        - {name: health, emptyDir: {sizeLimit: 1Mi}}

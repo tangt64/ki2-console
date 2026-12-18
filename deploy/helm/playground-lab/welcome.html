@@ -1,0 +1,41 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KI² Console · Playground · beta.4</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#191b19;color:#fafbf9;font:16px/1.65 system-ui,sans-serif;word-break:keep-all}main{max-width:990px;margin:auto;padding:5vh 24px}header,footer{display:flex;align-items:center;gap:12px;font-weight:700}header b{font-size:23px;background:#ffda3a;color:#171915;border-radius:12px;padding:3px 10px}small{color:#b9beb7}header small{margin-left:auto}h1{font-size:clamp(30px,5vw,48px);line-height:1.25;letter-spacing:-.05em;margin:7vh 0 12px}main>p{color:#c7cbc5;margin:0 0 32px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:20px}section{padding:clamp(20px,3vw,32px);background:#262926;border:1px solid #414540;border-radius:20px;display:flex;flex-direction:column}section+section{background:#fafaf7;color:#20221e}h2{font-size:26px;margin:10px 0 0;letter-spacing:-.04em}p{margin:8px 0 22px}section p{font-size:15px;opacity:.84}strong{font:700 13px system-ui;color:#ffdb45}section+section strong{color:#676b5e}button,a,input{display:block;width:100%;font:inherit;border-radius:10px;padding:11px 12px;border:1px solid #c8cbc5}button,a{text-align:center;text-decoration:none;cursor:pointer;font-weight:700;color:#181916;background:#ffdb45;border:none}button:hover,a:hover{filter:brightness(.94)}a{margin-top:auto;background:#fff}input{margin:5px 0 12px}label{font-size:14px;font-weight:700}#apply{margin-top:10px;background:transparent;border:1px solid #d4d7ce}#note{font-size:14px;overflow-wrap:anywhere;margin:10px 0 0;color:#495340}footer{font-size:13px;color:#adb4a9;margin-top:24px}.diagram{display:flex;align-items:center;justify-content:space-evenly;border:1px solid #484d46;background:radial-gradient(#474b43 1px,transparent 1px) 0 0/14px 14px;min-height:116px;border-radius:12px;margin:0 0 24px}.diagram div{display:grid;justify-items:center;font-size:12px;gap:5px}.diagram b{display:grid;place-items:center;border-radius:50%;width:38px;height:38px;color:#20221f;background:#ffdb45;font-size:21px}.diagram i{height:1px;background:#89d99d;width:12%}form{margin-top:auto}@media(max-width:720px){.grid{grid-template-columns:1fr}main{padding:22px 16px}h1{margin-top:34px}header small{font-size:12px}}
+</style><main><header><b>KI²</b> Console <small>v0.2.0-beta.4</small></header>
+<h1>쿠버네티스, 어디서부터 시작할까요?</h1><p>먼저 화면을 둘러보거나, 내 전용 클러스터에서 직접 실습해 보세요.</p>
+<div class="grid"><section><strong>미리보기 · 로그인 없이</strong><h2>둘러보기</h2><p>예시 데이터로 메뉴와 자원 관리 과정을 살펴보세요. 변경 사항은 실제 클러스터에 적용되지 않습니다.</p>
+<div class="diagram" aria-hidden="true"><div><b>↗</b>Ingress</div><i></i><div><b>⇄</b>Service</div><i></i><div><b>⬡</b>Pod</div></div>
+<a href="/console/">둘러보기 →</a></section>
+<section id="practice"><strong>실제 실습 · 30분</strong><h2>직접 실습하기</h2><p>Pod를 실행하고 로그와 터미널을 사용해 보세요. 종료 시 실습 자원이 삭제됩니다.</p>
+<form method="post" action="/login"><label>일회용 초대 코드<input name="code" type="password" maxlength="128" autocomplete="off" required placeholder="초대 코드를 입력하세요"></label><button>직접 실습하기 →</button></form>
+<button id="apply">초대 코드 신청</button><div role="status" id="note">관리자 승인 후 이 브라우저에서 받을 수 있습니다.</div></section></div>
+<footer><a href="/admin" style="background:none;color:#ffdb43;width:auto;padding:0">관리자 로그인</a>KI² Playground　·　실제 작업은 ‘직접 실습하기’에서만 가능합니다.</footer></main>
+<script>
+const btn=document.querySelector('#apply'),note=document.querySelector('#note'),field=document.querySelector('input')
+let timer
+async function check(apply=false){
+ clearTimeout(timer);btn.disabled=true
+ try{
+ const res=await fetch('/invitation',{method:apply?'POST':'GET',cache:'no-store'})
+ if(!res.ok)throw Error()
+ const data=await res.json()
+ if(data.rejected){note.textContent='초대 신청이 거절되었습니다. 관리자에게 확인해 주세요.';btn.textContent='초대 코드 신청';return}
+ if(data.code){field.value=data.code;note.textContent='승인되었습니다. 코드가 입력됐습니다. 15분 이내에 직접 실습하기를 눌러 주세요.';btn.hidden=true;return}
+ if(data.name){note.textContent='신청 번호 '+data.name+' · 승인 대기 중입니다. 1시간 안에 이 브라우저에서 다시 확인하세요.';btn.textContent='승인 상태 확인';timer=setTimeout(()=>check(),15000)}
+ else if(btn.textContent==='승인 상태 확인'){note.textContent='신청이 종료되었습니다. 새로 신청해 주세요.';btn.textContent='초대 코드 신청'}
+ }catch{note.textContent='신청 상태를 확인할 수 없습니다. 잠시 후 다시 시도해 주세요.'}
+ finally{btn.disabled=false}
+}
+btn.onclick=()=>check(btn.textContent==='초대 코드 신청')
+check()
+document.querySelector('form').onsubmit=async e=>{
+ e.preventDefault()
+ const submit=e.target.querySelector('button');submit.disabled=true
+ try{const r=await fetch('/login',{method:'POST',body:new URLSearchParams({code:field.value.trim()})})
+ if(r.ok){location.replace('/');return}
+ note.textContent=r.status===401?'유효하지 않거나 이미 사용한 코드입니다.':'잠시 후 다시 시도해 주세요.'}
+ catch{note.textContent='연결을 확인한 뒤 다시 시도해 주세요.'}
+ submit.disabled=false
+}
+</script></html>

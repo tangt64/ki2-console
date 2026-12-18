@@ -1,0 +1,48 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: ki2-janitor, namespace: kube-system}
+automountServiceAccountToken: false
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: {name: ki2-janitor}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["DELETE"]
+        resources: ["namespaces"]
+  matchConditions:
+    - name: only-cleaner
+      expression: "request.userInfo.username == 'system:serviceaccount:kube-system:ki2-janitor'"
+  validations:
+    - expression: >-
+        oldObject.metadata.name.matches('^ki2-play-[0-9a-f]{16}$') &&
+        oldObject.metadata.labels['play.ki2.io/managed'] == 'beta3' &&
+        oldObject.metadata.labels['play.ki2.io/pool'] == 'guard4' &&
+        oldObject.metadata.labels['play.ki2.io/owner'].matches('^full4-[0-9a-f]{24}$')
+      message: Outside dedicated Playground scope
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: {name: ki2-janitor}
+spec:
+  policyName: ki2-janitor
+  validationActions: [Deny]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: ki2-janitor}
+rules:
+  - apiGroups: [""]
+    resources: ["namespaces"]
+    verbs: ["list", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: ki2-janitor}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: ki2-janitor}
+subjects:
+  - {kind: ServiceAccount, name: ki2-janitor, namespace: kube-system}

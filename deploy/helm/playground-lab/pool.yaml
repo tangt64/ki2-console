@@ -1,0 +1,10 @@
+controlPlane:
+  statefulSet:
+    scheduling:
+      nodeSelector:
+        ki2.io/pool: playground
+      tolerations:
+        - key: ki2.io/pool
+          operator: Equal
+          value: playground
+          effect: NoSchedule

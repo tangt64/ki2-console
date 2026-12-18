@@ -1,4 +1,5 @@
 apiVersion: v2
 name: playground-session
+icon: https://play-ki2.dustbox.kr/ki2-logo.png
 description: KI² isolated workload namespace baseline for Playground
-version: 0.2.0-beta.3
+version: 0.2.0-beta.4

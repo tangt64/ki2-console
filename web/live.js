@@ -2931,6 +2931,7 @@ function showCharts(){
 }
 $('#chartFilter').oninput=showCharts
 async function checkCreateAccess(resource,namespace,g,signal){
+ if(document.body.dataset.playground==='full')return // Lab actions use the session API and its own resource allowlist.
  const buttons=['#resourceCreate','#new'].map($).filter(button=>!button.hidden)
  if(!buttons.length)return
  for(const button of buttons){button.disabled=true;button.title='생성 권한 확인 중'}
@@ -5372,7 +5373,7 @@ function openScaleHistory(b){
  dialog.addEventListener('close',()=>clearInterval(timer),{once:true})
 }
 const refreshWorkerHistory=scalePanel($('#workerTimeline'),{action:'cluster-info'})
-if(goEnabled&&!sampleMode){
+if(goEnabled&&!sampleMode&&document.body.dataset.playground!=='full'){
  void refreshWorkerHistory()
  setInterval(()=>{if(!authPaused&&!document.hidden&&(!lifePage.hidden||!$('#homeBoard').hidden))void refreshWorkerHistory()},30000)
 }

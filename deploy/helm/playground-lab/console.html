@@ -1,0 +1,194 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KI² Console · Beta 3</title>
+<!--CSS-->
+<style>
+body{display:block;margin:0;background:#f5f6f8;color:#242526}
+[hidden]{display:none!important}
+header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;height:auto;padding:12px 4%;position:static}
+header .ki2-mark{width:40px;height:40px}header strong{color:#ffdc40;font-size:20px}#clock{margin-left:auto;font:700 19px monospace;color:white}
+#entry{max-width:740px;margin:10vh auto;background:white;border:1px solid #ddd;padding:5%;border-radius:16px}
+h1{font-size:clamp(24px,3vw,34px);margin:10px 0}p{line-height:1.65}
+#dashboard{display:grid;grid-template-columns:220px minmax(0,1fr)}
+#dashboard aside{display:block;width:auto;position:static;transform:none;height:auto;min-height:85vh;padding:20px 12px}
+#dashboard aside button{display:block;width:100%;text-align:left;margin:7px 0;padding:12px}
+button[aria-pressed=true],button.primary{background:#ffdc40!important;color:#201d12!important;border-color:#ffdc40}
+#dashboard #nav button:not([aria-pressed=true]){background:#30302a;color:#f6f5ed;border:1px solid #45453f}
+#dashboard #nav button:hover{border-color:#ffdc40}
+#dashboard #panel{padding:16px}
+#dashboard #homeInventory{grid-template-columns:repeat(4,minmax(0,1fr))}
+#dashboard .guideInfo:after{content:"ⓘ"}
+#dashboard .guideInfo{border:0;background:transparent;padding:0 6px;min-height:18px}
+#path{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:14px;background:white;border:1px solid #deddd2;border-radius:10px}
+#path button{color:#212121;background:#faf8ef;border:1px solid #d9d5c4}
+#dashboard main{width:100%;padding:24px;min-width:0}
+#homeInventory{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:20px 0}
+#homeInventory button{padding:16px;text-align:left;font-size:15px}
+#homeInventory b{display:block;font-size:30px}
+#tools{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0}
+#search{flex:1;min-width:130px}#hint{font-size:14px;color:#545965}
+dialog{max-width:min(640px,94vw)}pre{white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:800px){#dashboard #homeInventory{grid-template-columns:repeat(2,minmax(0,1fr))}header small{display:inline!important}#dashboard{display:block}#dashboard aside{min-height:0;padding:0 12px}#dashboard #sidebar #nav{display:grid;grid-template-columns:1fr 1fr;margin:0;gap:3px;padding:5px}#dashboard #nav button{margin:0;padding:7px;font-size:12px}#dashboard #homeInventory button{font-size:11px;padding:6px 2px;overflow-wrap:anywhere}#dashboard aside button{width:auto;white-space:nowrap}#dashboard main{padding:14px}#homeInventory{gap:5px}#homeInventory button{font-size:12px;padding:7px}header small{display:none}}
+</style></head><body>
+<header><!--LOGO--><strong>Console</strong><small>Beta 3</small><span id="clock"></span><button id="stop" hidden>실습 종료</button></header>
+<section id="entry"><b>KI² CONSOLE　 /　 PLAYGROUND</b><h1>내 전용 가상 클러스터</h1>
+<p>실습 시작을 누르면 전용 vCluster를 준비하고 KI² Console을 자동으로 엽니다. 준비가 끝난 뒤 15분간 사용할 수 있습니다.</p>
+<p>demo에서 Deployment와 Service의 연결을 살펴보고 ConfigMap을 만들어 보세요. 종료하거나 시간이 지나면 실습 자원이 삭제됩니다.</p>
+<p id="info" role="status">세션을 확인하고 있습니다…</p><button id="start" class="primary" hidden>실습 시작</button></section>
+<div id="dashboard" hidden><aside id="sidebar"><nav id="nav" aria-label="자원 메뉴"></nav></aside><main>
+<b id="scope"></b><h1 id="page">운영 개요</h1><div id="homeInventory" class="metricGrid"></div>
+<div id="path" aria-label="자원 연결"></div><p id="hint">cafe Deployment와 Service의 YAML에서 app 레이블을 비교해 보세요. 이 실습은 호스트에서 컨테이너를 실행하지 않도록 복제본을 0으로 유지합니다.</p>
+<section id="panel"><div id="tools"><input type="search" id="search" aria-label="자원 검색" placeholder="이름, 종류, 네임스페이스 검색"><button id="reload">↻ 새로고침</button><button id="create" class="primary">ConfigMap 생성</button></div>
+<p id="notice" role="status"></p><button id="guideOpen" hidden></button><!--ROWS--></section>
+</main></div>
+<dialog id="detail"><form method="dialog"><button>닫기</button></form><h2 id="title"></h2><pre id="spec"></pre></dialog>
+<script>
+const $=s=>document.querySelector(s),list=$('#items'),notice=$('#notice'),goEnabled=false
+const browse=location.pathname==='/console/'
+const namespace=browse?'playground':'demo'
+const names={pods:'Pods',deployments:'Deployments',services:'Services',configmaps:'ConfigMaps'}
+const generation=0,kind={value:'all'},menus=new Map(),run=fn=>()=>fn(),message=s=>notice.textContent=s
+const key=o=>o.kind.toLowerCase()+'s'
+let state,delay,deadline=0,seq=0
+function inspect(title,text){
+ $('#title').textContent=title;$('#spec').textContent=text;$('#detail').showModal()
+}
+function showGuide(resource){
+ inspect(names[resource],{pods:'Pod는 컨테이너가 실행되는 기본 단위입니다.',deployments:'Pod의 원하는 복제본 수와 실행할 컨테이너를 정의합니다.',services:'selector가 일치하는 Pod로 요청을 전달합니다.',configmaps:'민감하지 않은 설정값을 저장합니다. hello를 만들고 YAML에서 내 실습 ID를 확인하세요.'}[resource])
+}
+<!--SHARED-->
+function choose(k){if(!state)return;kind.value=k;$('#search').value='';draw()}
+for(const [k,label] of Object.entries({all:'운영 개요',...names})){
+ const item=button(label,()=>choose(k))
+ menus.set(k,{item});$('#nav').append(item)
+}
+function draw(){
+ const rows=state.items
+ $('#scope').textContent=(browse?'둘러보기 · 읽기 전용':'직접 실습 · vCluster / '+state.visitor)+'　 ·　 네임스페이스 / '+namespace
+ $('#page').textContent=menus.get(kind.value).item.textContent
+ for(const [k,m] of menus)m.item.setAttribute('aria-pressed',k===kind.value)
+ const grid=$('#homeInventory'),g=generation
+ grid.replaceChildren()
+ <!--METRIC-->
+ for(const [k,label] of Object.entries(names)){
+  const problem=state.errors?.[k]
+  metric(label,()=>choose(k))(problem||rows.filter(o=>key(o)===k).length+'개',namespace)
+  grid.lastElementChild.disabled=!!problem
+  menus.get(k).item.disabled=!!problem
+ }
+ const path=$('#path'),deploy=rows.find(o=>o.kind==='Deployment'),svc=rows.find(o=>o.kind==='Service')
+ path.replaceChildren()
+ const matches=!browse&&svc&&deploy&&Object.entries(svc.spec.selector||{}).every(([k,v])=>deploy.spec.template.metadata.labels[k]===v)
+ if(matches){
+  const target=o=>button(o.kind+' / '+o.metadata.name,()=>inspect(o.kind+' · YAML',o.yaml))
+  path.append(target(svc),'→',target(deploy))
+  const ref=deploy.spec.template.spec.containers[0].envFrom?.[0]?.configMapRef?.name
+  const config=rows.find(o=>o.kind==='ConfigMap'&&o.metadata.name===ref)
+  if(ref)path.append('←',config?target(config):'ConfigMap / '+ref+' (선택 사항)')
+ }
+ path.hidden=!matches||kind.value!=='all'
+ $('#hint').textContent=kind.value==='all'?'Service와 Deployment의 app 레이블을 비교하고 hello를 생성해 연결을 확인하세요. 복제본은 0으로 유지되어 호스트에 Pod가 실행되지 않습니다.':kind.value==='configmaps'?'hello를 생성하고 YAML에서 내 실습 ID를 확인해 보세요. 삭제한 뒤 다시 만들 수 있습니다.':'YAML 보기에서 서비스 선택자와 Pod 템플릿을 확인할 수 있습니다.'
+ if(browse){
+  $('#hint').textContent='공용 클러스터의 실제 자원입니다. cafe-menu를 검색하거나 자원별 상세 정보를 확인해 보세요.'
+  if(Object.keys(state.errors).length)$('#hint').textContent+='  '+Object.entries(state.errors).map(([k,v])=>names[k]+' '+v).join(' · ')
+ }
+ const busy=browse||state.state==='waiting'
+ $('#create').disabled=busy||rows.some(o=>o.kind==='ConfigMap')
+ $('#reload').disabled=!browse&&busy
+ list.replaceChildren()
+ for(const o of rows){
+  const resource=key(o),name=o.metadata.name
+  if(kind.value!=='all'&&kind.value!==resource)continue
+  const phase=browse?o.summary.phase||'—':o.kind==='Deployment'?'0/'+o.spec.replicas:o.kind==='Service'?'Headless':'visitor'
+  const actions=browse?[button('상세 보기',()=>inspect(o.kind+' / '+name,JSON.stringify(o.summary,null,2)))]:[button('YAML 보기',()=>inspect(name+' · YAML',o.yaml))]
+  if(!browse&&o.kind==='ConfigMap'){
+   const remove=button('삭제',()=>{if(confirm('demo / hello를 삭제할까요?'))request('delete')},'danger')
+   remove.disabled=busy;actions.push(remove)
+  }
+  resourceRow({name,phase},{resource,name,namespace},actions)
+ }
+ filter()
+ if(!browse&&busy)message('vCluster에 변경 사항을 확인하고 있습니다…')
+ if(state.state==='error')message('요청에 실패했습니다. 새로고침으로 실제 상태를 확인하세요.')
+}
+function reset(text,retry='open'){
+ clearTimeout(delay);seq++;state=null;deadline=0
+ $('#detail').close();$('#spec').textContent='';$('#clock').textContent=''
+ $('#entry').hidden=false;$('#dashboard').hidden=true;$('#stop').hidden=true
+ $('#info').textContent=text;$('#start').hidden=false
+ $('#start').textContent=retry==='open'?'실습 시작':(retry==='close'?'종료 재시도':'다시 확인')
+ $('#start').onclick=()=>request(retry)
+ $('#search').value='';list.replaceChildren();$('#path').replaceChildren();$('#scope').textContent='';kind.value='all'
+}
+function tick(){
+ if(!deadline)return
+ const n=Math.ceil((deadline-Date.now())/1000)
+ if(n<=0)return reset('실습 시간이 끝났습니다. 자원을 자동 정리합니다.')
+ $('#clock').textContent=String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0')
+}
+async function readPublic(){
+ $('#entry').hidden=true
+ $('#dashboard').hidden=false
+ $('#create').disabled=true
+ $('#create').title='직접 실습에서만 생성할 수 있습니다.'
+ $('#clock').textContent='읽기 전용'
+ $('#reload').disabled=true
+ message('공용 클러스터 조회 중…')
+ const errors={}
+ const chunks=await Promise.all(Object.keys(names).map(async resource=>{
+  try{
+   const r=await fetch('./api/v1/'+resource+'?namespace=playground',{credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(10000)})
+   if(!r.ok){errors[resource]=r.status===403?'조회 제한':'조회 실패';return []}
+   const {items}=await r.json()
+   return items.map(summary=>({kind:names[resource].slice(0,-1),metadata:{name:summary.name,namespace},summary}))
+  }catch{errors[resource]='조회 실패';return []}
+ }))
+ state={items:chunks.flat(),errors,state:'ready'}
+ if(errors[kind.value])kind.value='all'
+ draw()
+ if(Object.keys(errors).length===4)message('조회할 수 없습니다. 새로고침으로 다시 시도하세요.')
+}
+async function request(action){
+ if(browse){if(action==='read'||action==='status')await readPublic();return}
+ const id=++seq
+ if(['create','delete','read'].includes(action)){
+  $('#create').disabled=true;$('#reload').disabled=true
+  message('vCluster 응답을 기다리고 있습니다…')
+ }
+ clearTimeout(delay)
+ $('#start').hidden=true
+ if(action==='open')$('#info').textContent='vCluster를 준비하고 있습니다…'
+ if(action==='close')$('#stop').disabled=true
+ try{
+  const response=await fetch('/'+action,{method:'POST',headers:{'X-KI2':'1'},cache:'no-store',signal:AbortSignal.timeout(12000)})
+  const data=await response.json()
+  if(seq!==id)return
+  if(response.status===401)return reset(state?.state==='waiting'&&!deadline?'준비하지 못했습니다. 잠시 후 다시 시도하세요.':state?'세션이 종료됐습니다.':'활성 세션이 없습니다.')
+  if(response.status===503)return reset('현재 실습 자리가 없거나 점검 중입니다. 잠시 후 다시 시도하세요.','status')
+  if(response.status===429||response.status===409){if(state)state.state='retry';delay=setTimeout(()=>request(action==='close'?'close':'status'),3000);return}
+  if(!response.ok)throw Error()
+  if(action==='close')return reset('실습을 종료했습니다. 자원을 정리합니다.')
+  if(response.status===202)return request('status')
+  $('#stop').hidden=false
+  const changed=action!=='status'||!state||state.state!==data.state||state.visitor!==data.visitor||JSON.stringify(state.items)!==JSON.stringify(data.items)
+  state=data
+  if(data.state==='waiting'&&!deadline){
+   $('#info').textContent='전용 가상 클러스터와 콘솔을 준비하고 있습니다. 준비 시간은 15분에 포함되지 않습니다.'
+  }else{
+   $('#entry').hidden=true;$('#dashboard').hidden=false
+   deadline=Date.now()+data.left*1000
+   if(changed||$('#dashboard').hidden)draw()
+   tick()
+  }
+  delay=setTimeout(()=>request('status'),data.state==='waiting'?2000:10000)
+ }catch(e){
+  if(id===seq)reset('연결을 확인한 뒤 다시 시도하세요.',action==='close'?'close':'status')
+ }finally{if(action==='close')$('#stop').disabled=false}
+}
+$('#search').oninput=filter
+if(!browse)$('#create').onclick=()=>{choose('all');request('create')}
+$('#reload').onclick=()=>request('read')
+if(!browse)$('#stop').onclick=()=>request('close')
+setInterval(tick,500)
+window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()})
+request('status')
+</script></body></html>
