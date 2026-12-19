@@ -24,7 +24,7 @@
  $p('labbar').insertBefore(launch,$p('labrun'))
  let generation=0,terminal,mode='',queue='',phase=''
  async function request(op,input){
-  const r=await fetch('/practice',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({op,input})})
+  const r=await consoleRequest('/practice',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({op,input})})
   if(r.status===401){location.replace('/');throw Error('세션이 종료됐습니다.')}
   if(!r.ok)throw Error(r.status===429?'요청이 많습니다. 잠시 후 다시 시도하세요.':'Pod 상태와 연결을 다시 확인하세요.')
   return r.json()
@@ -44,10 +44,12 @@
   logs.hidden=shell.hidden=true
   shell.replaceChildren()
   buttons()
-  if(active)await request('disconnect')
+  if(active&&!labRequests.signal.aborted)await request('disconnect')
  }
  async function act(fn){
+  if(labRequests.signal.aborted)return
   try{await fn()}catch(e){
+   if(labRequests.signal.aborted)return
    state.textContent=e.message
    await stop().catch(()=>{})
   }
@@ -131,6 +133,7 @@
    if(!['주소 복사','로그 · 터미널','삭제'].includes(btn.textContent))btn.hidden=true
   }
  }).observe(items,{childList:true,subtree:true})
+ window.addEventListener('ki2-lab-stop',()=>{void stop()},{once:true})
  window.addEventListener('pagehide',()=>{
   if(mode==='shell')fetch('/practice',{method:'POST',keepalive:true,body:JSON.stringify({op:'disconnect'})}).catch(()=>{})
  })

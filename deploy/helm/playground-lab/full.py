@@ -18,14 +18,16 @@ guard = threading.Lock()
 guarded=bool(os.getenv('KI2_RUN'))
 stop = (Path(os.environ['KI2_RUN']) if guarded else root)/'STOP'
 ttl = 1800
-capacity=int(os.getenv('KI2_LAB_CAPACITY','2'))
-if not 2<=capacity<=5:raise ValueError('capacity must be 2..5')
+import pool_capacity
+capacity=pool_capacity.capacity()
 
 def host():
     if hashlib.sha256((root/'vc.tgz').read_bytes()).hexdigest()!='9c6b478352e5a259a2b47f49f9b496402892454b8ef29e909fe5af000e79246a':
         raise ValueError('chart')
     if not os.getenv('KUBECONFIG') or lab.k('get','ns','kube-system','-o','jsonpath={.metadata.uid}').strip()!=os.environ['KI2_LAB_UID']:
         raise ValueError('host')
+    if capacity>5 and not (guarded and real_pods and pod_lab.capo()):
+        raise PermissionError('validated CAPO pool required')
     if guarded:
         pool=json.loads(lab.k('get','nodes','-l','ki2.io/pool=playground','-o','json'))['items']
         if not pool or any('node-role.kubernetes.io/control-plane' in n['metadata']['labels'] or
@@ -290,13 +292,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(202,{},token)
             if not post and path=='/':
                 if s and s.state=='ready':
-                    html=(web/'live.html').read_text().replace('<body ','<body data-playground="full" data-default-namespace="demo" ').replace('v0.2.0-beta.3','v0.2.0-beta.4')
+                    html=(web/'live.html').read_text().replace('<body ','<body data-playground="full" data-default-namespace="demo" ').replace('v0.2.0-beta.3','v0.2.0-beta.5').replace('v0.2.0-beta.4','v0.2.0-beta.5')
                     if real_pods:
                         html=html.replace('</body>','<script src="/web/practice.js" defer></script></body>')
                     else:html=html.replace('<script src="./web/xterm.js"></script>','').replace('<link rel="stylesheet" href="./web/xterm.css">','')
                     html=html.replace('</body>','<script src="./web/full.js"></script></body>')
                     return self.reply(200,html.encode(),mime='text/html')
-                return self.reply(200,(root/'start.html').read_text().replace('Pod 실행과 인프라 변경은 모의 실습입니다.', '실습 Pod 1개를 실행하고 로그와 터미널을 사용할 수 있습니다. 인프라 변경은 모의 실습입니다.' if real_pods else 'Pod 실행과 인프라 변경은 모의 실습입니다.').encode(),mime='text/html')
+                start=(root/'start.html').read_text()
+                if not s:start=start.replace('<html ', '<html data-lease="idle" ',1)
+                return self.reply(200,start.replace('Pod 실행과 인프라 변경은 모의 실습입니다.', '실습 Pod 1개를 실행하고 로그와 터미널을 사용할 수 있습니다. 인프라 변경은 모의 실습입니다.' if real_pods else 'Pod 실행과 인프라 변경은 모의 실습입니다.').encode(),mime='text/html')
             if path=='/web/start.js' and not post:return self.reply(200,(root/'start.js').read_bytes(),mime='text/javascript')
             if not s:return self.reply(401,{})
             if path=='/close' and post:

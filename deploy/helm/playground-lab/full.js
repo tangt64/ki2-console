@@ -101,11 +101,7 @@
  if(location.protocol==='https:'){
   const logout=document.createElement('button')
   logout.textContent='로그아웃'
-  logout.onclick=async()=>{
-   await fetch('/close',{method:'POST'})
-   await fetch('/logout',{method:'POST'})
-   location.replace('/')
-  }
+  logout.onclick=()=>finish('logout')
   q('#labbar').append(logout)
  }
  function show(el){
@@ -157,15 +153,61 @@
    if(result.ticket)await refresh()
   }catch(err){output.textContent=err.message}finally{pending=false}
  }
- q('#labend').onclick=async()=>{await fetch('/close',{method:'POST'});location.replace('/')}
- const status=async()=>{
-  const res=await fetch('/status').catch(()=>null)
-  if(!res){q('#labtime').textContent='재연결 중';setTimeout(status,3000);return}
-  if(!res.ok)return location.replace('/')
-  const s=await res.json()
+ q('#labend').onclick=async()=>finish('close')
+ let statusTimer,deadlineTimer,ending=false
+ const homeURL=new URL('./',location.href)
+ function freeze(){
+  clearTimeout(statusTimer)
+  clearTimeout(deadlineTimer)
+  stopLabRefresh()
+  for(const b of q('#labbar').querySelectorAll('button'))b.disabled=true
+  accountButton.disabled=true
+ }
+ async function finish(mode){
+  if(ending)return
+  ending=true
+  freeze()
+  const label=q('#labtime')
+  label.textContent=mode==='expired'?'실습 시간이 만료되었습니다.':'실습 종료 중…'
+  try{
+   if(mode!=='expired'){
+    const response=await fetch('/close',{method:'POST'})
+    if(!response.ok&&response.status!==401)throw Error()
+   }
+   if(mode==='logout'){
+    const response=await fetch('/logout',{method:'POST'})
+    if(!response.ok)throw Error()
+   }
+   location.replace(homeURL)
+  }catch{
+   label.textContent='종료를 확인하지 못했습니다.'
+   const retry=document.createElement('button')
+   retry.textContent='다시 시도'
+   retry.onclick=()=>{retry.remove();ending=false;void finish(mode)}
+   label.append(retry)
+  }
+ }
+ async function status(){
+  if(ending||labRequests.signal.aborted)return
+  const start=Date.now()
+  const res=await consoleRequest('/status',{}).catch(()=>null)
+  if(ending||labRequests.signal.aborted)return
+  if(!res||res.status>=500){q('#labtime').textContent='재연결 중';statusTimer=setTimeout(status,3000);return}
+  if(!res.ok)return finish('expired')
+  const s=await res.json().catch(()=>null)
+  if(ending||labRequests.signal.aborted)return
+  if(!s||s.state==='idle'||s.left<=0)return finish('expired')
   q('#labtime').textContent=s.id+' · '+Math.floor(s.left/60)+':'+String(s.left%60).padStart(2,'0')
   clusterSelect.replaceChildren(new Option('vCluster · '+s.id,s.id))
-  setTimeout(status,3000)
+  // Stop polling before expiry, then wait for the server lease to lapse.
+  clearTimeout(deadlineTimer)
+  const remaining=s.left*1000
+  deadlineTimer=setTimeout(()=>{
+   freeze()
+   q('#labtime').textContent='실습 종료 중…'
+   deadlineTimer=setTimeout(()=>finish('expired'),Math.max(0,remaining-(Date.now()-start)+1500))
+  },Math.max(0,remaining-(Date.now()-start)-2000))
+  statusTimer=setTimeout(status,3000)
  }
  status()
 })()

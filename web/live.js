@@ -1,3 +1,5 @@
+// The installed console has no Playground lease.
+const labRequests=document.body.dataset.playground==='full'?new AbortController():null
 const $=s=>document.querySelector(s)
 const navLabels=new Map([
  ['클러스터 라이프사이클','Cluster lifecycle'],['사용 매뉴얼','User guide'],['학습 모드','Learning mode'],
@@ -76,7 +78,7 @@ $('#themeToggle').onclick=()=>{
  try{localStorage.setItem('ki2.live.theme',dark?'dark':'light')}catch{}
 }
 const clusterSelect=$('#clusterSelect')
-const portalPath=location.pathname.match(/^\/api\/magnum\/clusters\/([1-9]\d*)\/ki2\/?$/)
+const portalPath=location.pathname.match(/^\/api\/infrastructure\/clusters\/([1-9]\d*)\/ki2\/?$/)
 // The selector can already show the destination while requests still use this document's URL.
 let noticeClusterId=portalPath?.[1]||clusterSelect.value
 let noticeClusterName=portalPath?'클러스터 '+noticeClusterId:clusterSelect.selectedOptions[0]?.textContent||'현재 클러스터'
@@ -98,7 +100,7 @@ async function loadClusterChoices(){
   const current=portalPath[1]
   clusterSelect.replaceChildren(new Option('클러스터 '+current,current))
   try{
-    const response=await fetch('/api/magnum/clusters',{cache:'no-store'})
+    const response=await fetch('/api/infrastructure/clusters',{cache:'no-store'})
     if(!response.ok)throw Error()
     const {clusters}=await response.json()
     const allowed=new Map(clusters.filter(c=>c.ki2Console===true && /^[1-9]\d*$/.test(String(c.id))).map(c=>[String(c.id),c.name||('클러스터 '+c.id)]))
@@ -111,7 +113,7 @@ async function loadClusterChoices(){
     clusterSelect.disabled=false
     clusterSelect.onchange=()=>{
       const id=clusterSelect.value
-      if(id!==current&&allowed.has(id))switchCluster('/api/magnum/clusters/'+id+'/ki2/')
+      if(id!==current&&allowed.has(id))switchCluster('/api/infrastructure/clusters/'+id+'/ki2/')
     }
   }catch{clusterSelect.title='클러스터 목록을 조회할 수 없습니다.'}
 }
@@ -142,7 +144,7 @@ async function openConnections(){
  status.textContent='';list.replaceChildren()
  if(!connectionsDialog.open)connectionsDialog.showModal()
  try{
-  const response=await fetch('/api/magnum/clusters',{cache:'no-store'})
+  const response=await fetch('/api/infrastructure/clusters',{cache:'no-store'})
   if(!response.ok)throw Error('연결 목록을 조회할 수 없습니다.')
   const {clusters}=await response.json()
   if(!clusters.length)list.textContent='등록된 클러스터가 없습니다.'
@@ -150,7 +152,7 @@ async function openConnections(){
    const item=document.createElement('li')
    const link=document.createElement('a')
    link.textContent=cluster.name
-   link.href='/api/magnum/clusters/'+cluster.id+'/ki2/'
+   link.href='/api/infrastructure/clusters/'+cluster.id+'/ki2/'
    const remove=button('연결 해제',async()=>{
     if(!confirm(cluster.name+' 연결을 해제할까요? 콘솔 연결 정보만 제거하며 실제 클러스터와 데이터는 유지됩니다.'))return
     remove.disabled=true
@@ -173,7 +175,7 @@ connectionForm.onsubmit=async event=>{
  try{
   const result=await changeConnection({config:await file.text(),name:connectionForm.elements.displayName.value})
   connectionForm.reset()
-  location.assign('/api/magnum/clusters/'+result.id+'/ki2/')
+  location.assign('/api/infrastructure/clusters/'+result.id+'/ki2/')
  }catch(error){status.textContent=error.message}
  finally{submit.disabled=false}
 }
@@ -186,8 +188,8 @@ placeAccount();narrowHeader.addEventListener('change',placeAccount)
 function openAccount(){
  const preview=$('[data-preview="login"]')
  $('#accountTitle').textContent=sampleMode?'예시 계정 로그인':(localMode||passwordMode)?'접속 정보':'로그인'
- $('#accountInfo').textContent=sampleMode?'현재 베타는 예시 데이터로 열람 중입니다. 계정별 권한은 별도의 JS 데모에서 체험할 수 있습니다. 실제 인증 정보는 입력하지 마세요.':(localMode||passwordMode)?'설치 계정으로 로그인했습니다. Kubernetes 권한은 선택한 kubeconfig 컨텍스트를 따릅니다.':portalPath?'터미널랩 로그인 세션과 클러스터 권한을 사용합니다. 포털에서 로그인 후 콘솔을 다시 열어 주세요.':'현재 서버의 인증 프록시에서 로그인합니다.'
- $('#signIn').textContent=sampleMode?'예시 로그인 열기':(localMode||passwordMode)?'로그아웃':portalPath?'터미널랩으로 이동':'다시 접속'
+ $('#accountInfo').textContent=sampleMode?'현재 베타는 예시 데이터로 열람 중입니다. 계정별 권한은 별도의 JS 데모에서 체험할 수 있습니다. 실제 인증 정보는 입력하지 마세요.':(localMode||passwordMode)?'설치 계정으로 로그인했습니다. Kubernetes 권한은 선택한 kubeconfig 컨텍스트를 따릅니다.':portalPath?'연결 포털 로그인 세션과 클러스터 권한을 사용합니다. 포털에서 로그인 후 콘솔을 다시 열어 주세요.':'현재 서버의 인증 프록시에서 로그인합니다.'
+ $('#signIn').textContent=sampleMode?'예시 로그인 열기':(localMode||passwordMode)?'로그아웃':portalPath?'연결 포털로 이동':'다시 접속'
  $('#signIn').onclick=run(async()=>{
   account.close()
   if((localMode||passwordMode)&&!sampleMode){
@@ -197,7 +199,7 @@ function openAccount(){
    return
   }
   if(sampleMode){if(preview)preview.click();else if(location.hostname==='127.0.0.1'&&location.port==='18742')location.assign('http://127.0.0.1:18744'+location.pathname+'?demo=login');else location.assign('./?demo=login')}
-  else if(!localMode){if(portalPath)location.assign('/?view=magnum');else location.reload()}
+  else if(!localMode){if(portalPath)location.assign('/?view=infrastructure');else location.reload()}
  })
  account.showModal()
 }
@@ -367,6 +369,7 @@ async function enqueueTasks(tickets){
  openTasks(false)
 }
 async function pollTasks(){
+ if(labRequests?.signal.aborted)return
  clearTimeout(taskTimer)
  const version=++taskVersion
  let busy=false
@@ -520,7 +523,7 @@ $('#navSize').onclick=()=>{
 const navigationDialogs={
 
  studioDialog:'studio',componentsDialog:'marketOpen',registryDialog:'registry',
- teamDialog:'teamButton',connectionsDialog:'connectionsButton'
+ connectionsDialog:'connectionsButton'
 }
 function syncNavigation(){
  const opened=Object.keys(navigationDialogs).find(id=>document.getElementById(id)?.open)
@@ -1009,7 +1012,7 @@ async function openResource(item){
 async function getList(resource,space,signal=listController.signal,options){
  if(resource===secretMetadataResource)return api({action:'secretmetadata',namespace:space},signal,options)
  if(extraKinds.has(resource))return api({action:'list',resource,namespace:space},signal,options)
- const r=await fetch('./api/v1/'+resource+(space?'?namespace='+encodeURIComponent(space):''),{cache:'no-store',signal})
+ const r=await consoleRequest('./api/v1/'+resource+(space?'?namespace='+encodeURIComponent(space):''),{cache:'no-store',signal})
  if(!r.ok&&r.status!==404&&!(options?.inlineForbidden&&r.status===403)&&!signal?.aborted)reportError(r.status,resource,space||'')
  if(r.status===401)pauseForLogin()
  if(!r.ok)throw Object.assign(Error(({400:'네임스페이스를 확인하세요.',401:'다시 로그인하세요.',403:queryDenied(resource,space),502:'클러스터 API 연결 또는 응답을 확인하세요.',503:'조회 서비스가 일시적으로 응답하지 않습니다.',504:'조회 응답 대기 시간이 초과됐습니다.'})[r.status]||'조회 실패'),{status:r.status})
@@ -1095,10 +1098,30 @@ async function followResource(resource,space,global,data,g){
 }
 const resumeKey='ki2.resume:'+location.pathname
 let authPaused=false
+function consoleRequest(url,options){
+ if(!labRequests)return fetch(url,options)
+ const session=labRequests.signal
+ if(session.aborted)return Promise.reject(session.reason)
+ const signal=options.signal&&AbortSignal.any?AbortSignal.any([session,options.signal]):session
+ return fetch(url,{...options,signal})
+}
+function stopLabRefresh(){
+ if(!labRequests||labRequests.signal.aborted)return
+ authPaused=true
+ generation++
+ taskVersion++
+ taskAvailable=false
+ clearTimeout(taskTimer)
+ clearTimeout(pollTimer)
+ clearTimeout(topologyFlowTimer)
+ listController?.abort()
+ labRequests.abort()
+ window.dispatchEvent(new Event('ki2-lab-stop'))
+}
 function reconnectConsole(){
  const view=!$('#lifePage').hidden?'lifecycle':home?'home':helm?'helm':monitoring?'monitor':'resources'
  try{sessionStorage.setItem(resumeKey,JSON.stringify({view,kind:kind.value,at:Date.now()}))}catch{}
- if(!localMode&&!passwordMode&&portalPath)location.assign('/?view=magnum')
+ if(!localMode&&!passwordMode&&portalPath)location.assign('/?view=infrastructure')
  else location.reload()
 }
 function resumeView(){
@@ -1119,7 +1142,7 @@ function pauseForLogin(){
  bar.querySelector('button').onclick=reconnectConsole
 }
 async function api(body,signal,{inlineForbidden=false,silentProbe=false}={}) {
-  const response=await fetch('./api/operations',{signal,keepalive:body.action==='notifications',method:'POST',headers:{'Content-Type':'application/json','X-KI2-Action':'1','X-KI2-Client':document.body.dataset.apiClient||'v0.2.0-beta.1'},body:JSON.stringify(body),cache:'no-store'})
+  const response=await consoleRequest('./api/operations',{signal,keepalive:body.action==='notifications',method:'POST',headers:{'Content-Type':'application/json','X-KI2-Action':'1','X-KI2-Client':document.body.dataset.apiClient||'v0.2.0-beta.1'},body:JSON.stringify(body),cache:'no-store'})
   const data=await response.json().catch(()=>({}))
   if(response.status===401&&!signal?.aborted)pauseForLogin()
   if(!silentProbe&&!response.ok&&response.status!==404&&!(response.status===403&&(body.action==='watch'||inlineForbidden))&&!signal?.aborted)reportError(response.status,body.resource||body.action,body.namespace)
@@ -2702,7 +2725,7 @@ kitForm.onsubmit=async e=>{
  }catch(e){$('#kitError').textContent=e.message}
 }
 async function confirmHelm(ticket,log){
- const response=await fetch('./api/operations',{method:'POST',headers:{'Content-Type':'application/json','X-KI2-Action':'1','X-KI2-Client':document.body.dataset.apiClient||'v0.2.0-beta.1'},body:JSON.stringify({action:'confirm',ticket,helmstream:true}),cache:'no-store'})
+ const response=await consoleRequest('./api/operations',{method:'POST',headers:{'Content-Type':'application/json','X-KI2-Action':'1','X-KI2-Client':document.body.dataset.apiClient||'v0.2.0-beta.1'},body:JSON.stringify({action:'confirm',ticket,helmstream:true}),cache:'no-store'})
  const check=([status,data])=>{
   if(!Number.isInteger(status)||status<200||status>=300)throw Object.assign(Error(data?.error||data?.message||'Helm 응답 오류 · '+status),{status})
   return data
@@ -2944,6 +2967,7 @@ async function checkCreateAccess(resource,namespace,g,signal){
  for(const button of buttons){button.disabled=denied;button.title=denied?'선택한 범위에서 이 자원을 생성할 권한이 없습니다.':''}
 }
 async function refresh(){
+  if(labRequests?.signal.aborted)return
   reset()
   const g=generation
   message('조회 중…')
@@ -5141,8 +5165,8 @@ for(const [resource,label] of [['Roles','네임스페이스 역할'],['ClusterRo
  guideCatalog.set(resource.toLowerCase(),{name:resource,title:label,summary:binding?'역할을 사용자, 그룹 또는 서비스 계정에 연결합니다.':'허용할 API 그룹, 자원, 동작을 정의합니다.',tip:'대상 계정과 적용 범위를 확인하고 필요한 권한만 부여하세요.',fields:binding?'subjects,roleRef':'rules',related:'ServiceAccounts',path:'https://kubernetes.io/docs/reference/access-authn-authz/rbac/'})
 }
 const guideChapters=[
- ['클러스터 운영','클러스터 라이프사이클','클러스터 운영에서 현재 연결의 노드 버전과 준비 상태를 확인하세요. 사전 점검은 전체 네임스페이스 기준입니다.','터미널랩 소유자 화면에서는 CAPO 프로파일과 노드 사양을 선택하고 검토 후 요청하세요. 자동 승인 시 비용이 발생할 수 있습니다.','목록 조회는 저장된 상태를 표시합니다. 원격 식별자가 있는 경우 상태 갱신으로 공급자에 다시 확인하세요.','축소 전 Pod와 PDB, 삭제 전 볼륨과 백업을 확인하세요. 조회할 수 없는 항목은 점검이 끝나지 않은 상태입니다.'],
- ['개요','KI² Console의 역할','KI² Console은 연결된 Kubernetes API를 통해 자원을 조회하고 변경합니다. 각 동작에는 현재 계정의 권한이 적용됩니다.','터미널랩에서는 CAPO가 OpenStack 클러스터를 구성합니다. 독립 설치에서는 기존 클러스터를 연결하세요.','자원 제목 옆에서 기본 설명을 열거나 자원 이름 옆 ⓘ를 눌러 선택한 대상의 상태를 확인하세요.'],
+ ['클러스터 운영','클러스터 라이프사이클','클러스터 운영에서 현재 연결의 노드 버전과 준비 상태를 확인하세요. 사전 점검은 전체 네임스페이스 기준입니다.','연결 포털 소유자 화면에서는 CAPO 프로파일과 노드 사양을 선택하고 검토 후 요청하세요. 자동 승인 시 비용이 발생할 수 있습니다.','목록 조회는 저장된 상태를 표시합니다. 원격 식별자가 있는 경우 상태 갱신으로 공급자에 다시 확인하세요.','축소 전 Pod와 PDB, 삭제 전 볼륨과 백업을 확인하세요. 조회할 수 없는 항목은 점검이 끝나지 않은 상태입니다.'],
+ ['개요','KI² Console의 역할','KI² Console은 연결된 Kubernetes API를 통해 자원을 조회하고 변경합니다. 각 동작에는 현재 계정의 권한이 적용됩니다.','연결 포털에서는 CAPO가 OpenStack 클러스터를 구성합니다. 독립 설치에서는 기존 클러스터를 연결하세요.','자원 제목 옆에서 기본 설명을 열거나 자원 이름 옆 ⓘ를 눌러 선택한 대상의 상태를 확인하세요.'],
  ['처음 시작하기','로그인과 조회 범위','상단에서 클러스터를 선택하세요.','네임스페이스를 검색하고 항목을 선택하거나 Enter로 적용하세요.','전체 보기는 모든 네임스페이스를 요청합니다. 권한이 부족하면 허용된 범위를 선택하세요.'],
  ['리소스','Pod 배포와 문제 해결','실행 자원에서 Deployments를 열고 네임스페이스를 지정하세요.','생성 화면에서 이미지와 복제본을 입력하세요. 변경 비교에서 대상과 명세를 확인하고 적용하세요.','Pods에서 상태와 로그를 확인하세요. 오류는 운영 → 장애 분석에서 경고 이벤트와 함께 검토하세요.'],
  ['리소스','YAML Studio와 사용자 정의 자원','API 탐색에서 그룹과 버전을 고르고 자원 목록을 여세요.','자원 설명에서 CRD 필드를 확인하세요. 읽기 권한에 따라 설명이 생략될 수 있습니다.','YAML Studio에서 종류를 고르고 필드를 입력하세요. 기존 자원은 이름과 네임스페이스를 함께 확인하세요.','변경 비교 전까지 클러스터에 적용되지 않습니다. 비교 후 적용 대상을 다시 확인하세요.'],
@@ -5265,7 +5289,7 @@ function showGuide(id,selected){
 $('#guideOpen').onclick=()=>showGuide(kind.value)
 
 // Provider actions are explicitly enabled on the owner's portal page only.
-// Local DEV also uses /api/magnum/clusters/:id/ki2/ so never infer capabilities from the URL.
+// Local DEV also uses /api/infrastructure/clusters/:id/ki2/ so never infer capabilities from the URL.
 const lifePage=$('#lifePage')
 function scaleTimeline(root,samples,windowMs=86400000,attempt=false){
  root.replaceChildren()
@@ -5355,7 +5379,7 @@ function scalePanel(root,body){
     }
    }
    select.onchange()
-   state.textContent=result.unavailable?'이력 저장소 연결 불가': (result.portalBackground?'터미널랩 세션과 권한이 유효한 동안 30초 간격으로 수집':result.background?'백그라운드 30초 간격 · 재시작 후 자동 복구 · 최근 24시간에 조회한 최대 32개 자원':'화면을 보는 동안 30초마다 관측')+' · 24시간 보관 · 브라우저 현지 시각'
+   state.textContent=result.unavailable?'이력 저장소 연결 불가': (result.portalBackground?'연결 포털 세션과 권한이 유효한 동안 30초 간격으로 수집':result.background?'백그라운드 30초 간격 · 재시작 후 자동 복구 · 최근 24시간에 조회한 최대 32개 자원':'화면을 보는 동안 30초마다 관측')+' · 24시간 보관 · 브라우저 현지 시각'
   }catch(e){data=[];usage=[];metricStatus=null;metric.replaceChildren();chart.replaceChildren();state.textContent=e.message
    if(body.action==='cluster-info')$('#clusterSummary').textContent=$('#lifeClusterInfo').textContent='클러스터 정보 조회 실패 · '+e.message
   }finally{busy=false}
@@ -5378,7 +5402,7 @@ if(goEnabled&&!sampleMode&&document.body.dataset.playground!=='full'){
  setInterval(()=>{if(!authPaused&&!document.hidden&&(!lifePage.hidden||!$('#homeBoard').hidden))void refreshWorkerHistory()},30000)
 }
 
-const lifeCapo=!!portalPath&&goEnabled&&!localMode&&!passwordMode&&!sampleMode&&document.body.dataset.clusterProvider==='terminal-lab'
+const lifeCapo=!!portalPath&&goEnabled&&!localMode&&!passwordMode&&!sampleMode&&document.body.dataset.clusterProvider==='external'
 let lifeRead,lifeCheck,lifePending=false,lifeRecords=[],lifeProfiles=[],lifePlan=null
 const lifeForm=$('#lifeForm'),lifeField=k=>lifeForm.elements.namedItem(k)
 function leaveLifecycle(){
@@ -5667,8 +5691,8 @@ async function checkLifecycle(auto=false){
   if(e.status===401){
    const local=localMode||passwordMode||!portalPath
    const info=guideEl('div','')
-   info.append(guideEl('strong','클러스터 인증을 확인해 주세요.'),guideEl('small',local?'다시 접속한 뒤에도 문제가 계속되면 클러스터 인증 정보를 확인하세요.':'터미널랩에서 로그인 상태를 확인하고 콘솔을 다시 열어 주세요.'))
-   map.replaceChildren(info,button(local?'다시 접속':'터미널랩으로 이동',reconnectConsole,'primary'))
+   info.append(guideEl('strong','클러스터 인증을 확인해 주세요.'),guideEl('small',local?'다시 접속한 뒤에도 문제가 계속되면 클러스터 인증 정보를 확인하세요.':'연결 포털에서 로그인 상태를 확인하고 콘솔을 다시 열어 주세요.'))
+   map.replaceChildren(info,button(local?'다시 접속':'연결 포털로 이동',reconnectConsole,'primary'))
   }else map.textContent='클러스터 지도 조회 실패 · '+e.message
   $('#lifeChecks').replaceChildren()
  }
@@ -5677,9 +5701,9 @@ async function checkLifecycle(auto=false){
 }
 async function capoRequest(path,signal,payload){
  if(!lifeCapo)throw Error('연결된 공급자가 없습니다.')
- const response=await fetch('/api/magnum/'+path,{signal,credentials:'same-origin',cache:'no-store',redirect:'error',...(payload?{method:'POST',headers:{'Content-Type':'application/json','x-ki2-action':'1'},body:JSON.stringify(payload)}:{})})
+ const response=await fetch('/api/infrastructure/'+path,{signal,credentials:'same-origin',cache:'no-store',redirect:'error',...(payload?{method:'POST',headers:{'Content-Type':'application/json','x-ki2-action':'1'},body:JSON.stringify(payload)}:{})})
  const data=await response.json().catch(()=>null)
- if(!response.ok||!data)throw Error(response.status===401?'터미널랩 세션이 만료됐습니다.':response.status===403?'요청 권한이 없습니다.':data?.message||'터미널랩 응답을 확인할 수 없습니다.')
+ if(!response.ok||!data)throw Error(response.status===401?'연결 포털 세션이 만료됐습니다.':response.status===403?'요청 권한이 없습니다.':data?.message||'연결 포털 응답을 확인할 수 없습니다.')
  return data
 }
 function lifeOptions(name,options,selected){
@@ -5856,7 +5880,7 @@ async function submitLifecycle(path,payload){
  lifePending=true;invalidatePlan();lifeForm.hidden=true
  $('#lifeNew').disabled=true;$('#lifeList').disabled=true
  $('#lifeRecords').replaceChildren()
- lifeMessage.textContent='터미널랩 응답 대기 중…'
+ lifeMessage.textContent='연결 포털 응답 대기 중…'
  let message
  try{
   const result=await capoRequest(path,undefined,payload)
@@ -5890,11 +5914,11 @@ $('#lifeOpen').hidden=!goEnabled
 $('#lifeOpen').onclick=()=>{
  exitNoticePage();closeDrawer();collapse()
  noticeMain.hidden=true;lifePage.hidden=false;syncNavigation()
- $('#lifeScope').textContent=noticeClusterName+' / '+(lifeCapo?'터미널랩 · CAPO':'Kubernetes')
+ $('#lifeScope').textContent=noticeClusterName+' / '+(lifeCapo?'연결 포털 · CAPO':'Kubernetes')
  $('#lifePortal').hidden=!lifeCapo
  void refreshWorkerHistory()
  $('#lifeConnections').hidden=!localMode
- $('#lifeLimits').textContent=lifeCapo?'업그레이드 및 실제 삭제는 터미널랩에서 별도로 진행하세요.':'현재 연결에는 인프라 변경 기능이 제공되지 않습니다.'
+ $('#lifeLimits').textContent=lifeCapo?'업그레이드 및 실제 삭제는 연결 포털에서 별도로 진행하세요.':'현재 연결에는 인프라 변경 기능이 제공되지 않습니다.'
  window.scrollTo(0,0);$('#lifeTitle').focus({preventScroll:true})
  void checkLifecycle()
  if(lifeCapo)void loadLifecycleRequests()
@@ -5905,7 +5929,7 @@ const navigationAreas=[
  ['리소스','M2 6l8-4 8 4-8 4z M2 6v9l8 4 8-4V6M10 10v9',['resources','studio','discover'],['실행 자원 (Workloads)','네트워크','스토리지','설정 및 Secret','CSI 스냅샷','자동 확장','VPA']],
  ['가상머신 관리','M2 3h16v11H2zM6 18h8m-4-4v4',[],['가상머신','VM 복제','VM 스냅샷·복원','VM 백업']],
  ['배포','M3 16l7-12 7 12zM10 10v10',['helm','marketOpen','registry'],['CI 파이프라인','CI 이벤트','GitOps 배포','GitOps Helm','GitOps 소스']],
- ['클러스터 운영','M2 3h16v6H2zM2 12h16v6H2zM5 6h2M5 15h2',['lifeOpen','aiOpen','teamButton','connectionsButton','localUsersButton','localAccessButton'],['클러스터 관리','사용자 및 권한']],
+ ['클러스터 운영','M2 3h16v6H2zM2 12h16v6H2zM5 6h2M5 15h2',['lifeOpen','aiOpen','connectionsButton','localUsersButton','localAccessButton'],['클러스터 관리','사용자 및 권한']],
 ]
 const navigation=$('#nav')
 const submenus=new Map(Array.from(navigation.children,group=>[group.querySelector('summary').textContent,group]))
@@ -6296,6 +6320,48 @@ if(passwordMode){
  filter.oninput=render
  $('#usersClose').onclick=()=>dialog.close()
  dialog.onclose=$('#cancelUser').onclick=()=>{form.reset();form.hidden=true}
+ const mailPanel=$('#userMail'),delivery=$('#userDelivery'),hint=$('#mailHint')
+ const {profile,operation,account,recipient}=delivery.elements
+ let activeProfile='',busy=false
+ function updateDelivery(){
+  const needsName=operation.value!=='test'
+  account.required=needsName
+  account.parentElement.hidden=!needsName
+  $('#mailSave').disabled=busy||!profile.value||profile.value===activeProfile
+  delivery.querySelector('[type=submit]').disabled=busy||!activeProfile||activeProfile==='disabled'||profile.value!==activeProfile
+ }
+ async function mailCall(payload){
+  if(busy)return
+  busy=true;updateDelivery()
+  try{
+   const response=await fetch('./account-mail',{cache:'no-store',...(payload?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}:{})})
+   const result=await response.json()
+   if(!response.ok)throw Error(result.error||'메일 처리 실패')
+   if(!payload){
+    activeProfile=result.active
+    profile.replaceChildren(new Option('발송 비활성화','disabled'),...result.profiles.map(key=>new Option(key,key)))
+    profile.value=activeProfile
+    hint.textContent=result.profiles.length?'발송 프로필을 선택한 뒤 저장하세요.':'Helm auth.mailSecret에 SMTP 또는 Webhook 프로필을 등록하세요.'
+   }else if(payload.action==='select'){
+    activeProfile=payload.profile;profile.value=activeProfile;hint.textContent='발송 설정을 저장했습니다.'
+   }else{
+    hint.textContent='발송 서버가 메일을 접수했습니다.'
+    recipient.value='';account.value=''
+   }
+  }catch(e){hint.textContent=e.message}
+  finally{busy=false;updateDelivery()}
+ }
+ profile.onchange=operation.onchange=updateDelivery
+ mailPanel.ontoggle=()=>{if(mailPanel.open)void mailCall()}
+ $('#mailSave').onclick=()=>mailCall({action:'select',profile:profile.value})
+ delivery.onsubmit=e=>{
+  e.preventDefault()
+  if(operation.value==='reset'&&!confirm('본인 확인을 마친 사용자에게 비밀번호 재설정 코드를 보내시겠습니까?'))return
+  void mailCall({action:operation.value,name:operation.value==='test'?'':account.value.trim(),to:recipient.value.trim()})
+ }
+ dialog.addEventListener('close',()=>{delivery.reset();mailPanel.open=false;hint.textContent=''})
+ updateDelivery()
+
  $('#newUser').onclick=()=>edit('create')
  form.onsubmit=async e=>{
   e.preventDefault()
@@ -6422,97 +6488,6 @@ function bindAccess(admin,username,current){
  modal.addEventListener('close',()=>{panel.open=false;clearFactor();if(done)location.assign('/login')})
  $('#refreshSessions').onclick=refresh
  $('#accessClose').onclick=()=>{clearFactor();modal.close()}
-}
-
-if(portalPath){
- const button=$('#teamButton'), dialog=$('#teamDialog'), main=$('#teamContent'), status=$('#teamStatus')
- const element=(tag,text)=>{const node=document.createElement(tag);node.textContent=text;return node}
- const input=(label,type='text')=>{
-   const node=element('input','')
-   node.placeholder=label
-   node.setAttribute('aria-label',label)
-   node.type=type
-   node.required=true
-   return node
- }
- const select=(label,items)=>{
-   const node=element('select','')
-   node.setAttribute('aria-label',label)
-   node.required=true
-   node.add(new Option(label,''))
-   for(const [key,name] of items)node.add(new Option(name,key))
-   return node
- }
- let revision
- async function update(op,fields={}){
-   status.textContent='확인 중…'
-   main.inert=true
-   try{
-     const data=await api({action:'team',op,revision,...fields})
-     main.replaceChildren()
-     status.textContent=''
-     if(!data.owner){status.textContent='클러스터 소유자만 관리할 수 있습니다.';return}
-     revision=data.revision
-     const section=title=>main.append(element('h3',title))
-     function line(text,controls,action,submit){
-       const form=element('form','')
-       form.append(element('span',text),...controls,element('button',action))
-       form.onsubmit=e=>{e.preventDefault();submit()}
-       main.append(form)
-     }
-     section('터미널랩 사용자 초대')
-     main.append(element('p','프로젝트 접근 권한이 있는 사용자 번호를 확인하세요. 아래 주소를 직접 전달하면 해당 계정만 수락할 수 있습니다. 초대 기한은 발급 시점부터, 접근 기간은 수락 시점부터 계산합니다. 수락 후 기간 변경 시 변경 시점부터 다시 계산합니다.'))
-     const address=input('초대 주소')
-     address.readOnly=true
-     address.value=location.origin+location.pathname
-     address.onclick=()=>address.select()
-     main.append(address)
-     const id=input('사용자 번호','number')
-     const durations=[['day','하루'],['week','일주일'],['month','한 달'],['year','1년'],['unlimited','무제한']]
-     function duration(label,value){
-       const field=select(label,durations)
-       field.value=value
-       const wrap=element('label',label+' ')
-       wrap.append(field)
-       return {field,wrap}
-     }
-     const period=duration('초대 만료 기간','day'),access=duration('클러스터 접근 기간','day')
-     line('',[id,period.wrap,access.wrap],'초대',()=>update('invite',{user:Number(id.value),period:period.field.value,accessPeriod:access.field.value}))
-     const current=u=>!u.revoked&&(u.active?u.accessUntil==null||u.accessUntil>Date.now():u.until===null||u.until>Date.now())
-     const deadline=end=>end==null?'무제한':new Date(end).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'})+' KST 만료'
-     const users=data.users.filter(u=>u.active&&current(u))
-     const names=new Map()
-     for(const u of data.users){
-       names.set(u.key,'사용자 #'+u.id)
-       const state=u.active?(current(u)?'접근 중 · '+deadline(u.accessUntil):'접근 만료'):(current(u)?'수락 대기 · '+deadline(u.until):'초대 만료')
-       line('#'+u.id+' · '+state,[],u.active?'접근 해제':'초대 취소',()=>update('remove',{user:u.id}))
-       if(current(u)){
-         const edit=duration('접근 기간',u.accessPeriod??'unlimited')
-         line('#'+u.id,[edit.wrap],'기간 변경',()=>update('duration',{user:u.id,accessPeriod:edit.field.value}))
-       }
-     }
-     section('그룹 관리')
-     const name=input('그룹 이름')
-     line('',[name],'그룹 생성',()=>update('group',{name:name.value.trim()}))
-     for(const g of data.groups){
-       names.set(g.key,'그룹 '+g.name)
-       line(g.name+' · '+g.members.length+'명',[],'그룹 삭제',()=>update('remove',{group:g.key}))
-       for(const user of g.members)line(g.name+' / #'+user,[],'그룹에서 제외',()=>update('leave',{group:g.key,user}))
-       const member=select('사용자',users.filter(u=>!g.members.includes(u.id)).map(u=>[u.id,'#'+u.id]))
-       if(member.options.length>1)line(g.name,[member],'구성원 추가',()=>update('join',{group:g.key,user:Number(member.value)}))
-     }
-     section('네임스페이스 권한')
-     main.append(element('p','이 화면에서 부여한 역할만 표시합니다. 편집은 Secret 접근 및 Pod 실행을 허용할 수 있습니다.'))
-     const target=select('사용자 또는 그룹',[...users,...data.groups].map(v=>[v.key,names.get(v.key)]))
-     const namespace=input('네임스페이스'),role=select('역할',[['view','조회'],['edit','편집']])
-     line('',[target,namespace,role],'권한 부여',()=>update('grant',{target:target.value,namespace:namespace.value.trim(),role:role.value}))
-     for(const b of data.bindings)line(names.get(b.target)+' / '+b.namespace+' / '+b.role,[],'회수',()=>update('revoke',{binding:b.name}))
-   }catch(e){status.textContent=e.message}
-   finally{main.inert=false}
- }
- button.hidden=false
- button.onclick=()=>{main.replaceChildren();dialog.showModal();update('read')}
- $('#teamClose').onclick=()=>dialog.close()
 }
 
 function setupQuickTour(){

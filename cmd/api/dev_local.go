@@ -99,7 +99,7 @@ func serveLocal() error {
 			go collector.run(context.WithValue(background, collectorKey{}, collector), c, &cfg)
 		}
 		handler := engine.gateway(cfg, pageFiles, os.Stdout)
-		prefix := fmt.Sprintf("/api/magnum/clusters/%d/ki2", id)
+		prefix := fmt.Sprintf("/api/infrastructure/clusters/%d/ki2", id)
 		connections[id] = connection{name: name, owner: owner, stop: func() { cancel(); engine.streams.stop() }, handler: http.StripPrefix(prefix, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			request, cancelRequest := context.WithCancel(r.Context())
 			if collector != nil {
@@ -134,7 +134,7 @@ func serveLocal() error {
 			}
 		}
 	}
-	mux.HandleFunc("/api/magnum/clusters", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/api/infrastructure/clusters", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			w.WriteHeader(405)
 			return
@@ -149,7 +149,7 @@ func serveLocal() error {
 		mu.RUnlock()
 		reply(w, 200, obj{"clusters": choices})
 	})
-	mux.HandleFunc("/api/magnum/clusters/{id}/ki2/", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/api/infrastructure/clusters/{id}/ki2/", func(w http.ResponseWriter, r *http.Request) {
 		id, _ := strconv.Atoi(r.PathValue("id"))
 		mu.RLock()
 		entry, ok := connections[id]
@@ -236,7 +236,7 @@ func serveLocal() error {
 			w.Write(files["/"].data)
 			return
 		}
-		http.Redirect(w, r, fmt.Sprintf("/api/magnum/clusters/%d/ki2/", first), 302)
+		http.Redirect(w, r, fmt.Sprintf("/api/infrastructure/clusters/%d/ki2/", first), 302)
 	})
 	mux.HandleFunc("/web/", func(w http.ResponseWriter, r *http.Request) {
 		if !files.serve(w, r) {
@@ -384,7 +384,7 @@ func loadLocalAccounts() (map[string]localAccount, error) {
 }
 
 var localUsername = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$`)
-var consoleRoute = regexp.MustCompile(`^/api/magnum/clusters/[0-9]+/ki2/$`)
+var consoleRoute = regexp.MustCompile(`^/api/infrastructure/clusters/[0-9]+/ki2/$`)
 
 func localClusterConfig(raw *clientcmdapi.Config, name string, upload bool) (*rest.Config, error) {
 	selected := raw.Contexts[name]

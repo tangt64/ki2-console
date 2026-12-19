@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -77,11 +79,18 @@ func standaloneLogin(dir, publicOrigin, tokenFile string, next http.Handler, pri
 		return nil, err
 	}
 
+	mailer, mailErr := newAccountMailer(accounts, publicOrigin)
+	if mailErr != nil {
+		accounts.Close()
+		return nil, mailErr
+	}
+	ticketLimiter := rate.NewLimiter(rate.Every(time.Second), 8)
 	name := "ki2-standalone"
 	secure := endpoint.Scheme == "https"
 	if secure {
 		name = "__Host-" + name
 	}
+	shared := sharedSessions{accounts, ticketDigest(publicOrigin + "|" + user + "|" + string(hash))}
 	sessions := map[string]loginSession{}
 	var mu sync.Mutex
 	limiter := rate.NewLimiter(rate.Every(time.Second), 5)
@@ -95,6 +104,18 @@ func standaloneLogin(dir, publicOrigin, tokenFile string, next http.Handler, pri
 		}
 		if r.Method != "GET" && r.Header.Get("Origin") != publicOrigin {
 			reply(w, 403, obj{"error": "origin"})
+			return
+		}
+		if r.URL.Path == "/account-setup" {
+			mailer.setup(w, r, ticketLimiter, func(id int64) {
+				mu.Lock()
+				defer mu.Unlock()
+				for key, sess := range sessions {
+					if sess.id == id {
+						endSession(sessions, key)
+					}
+				}
+			})
 			return
 		}
 		sameSite := http.SameSiteStrictMode
@@ -144,6 +165,14 @@ func standaloneLogin(dir, publicOrigin, tokenFile string, next http.Handler, pri
 			actor := sessions[session].name
 			endSession(sessions, session)
 			mu.Unlock()
+			if accounts.pg {
+				v, _ := shared.read(r.Context(), session)
+				actor = v.name
+				if shared.end(session) != nil {
+					reply(w, 503, obj{"error": "로그아웃 처리 실패"})
+					return
+				}
+			}
 			if actor != "" {
 				accounts.event(actor, "logout", "")
 			}
@@ -204,6 +233,15 @@ func standaloneLogin(dir, publicOrigin, tokenFile string, next http.Handler, pri
 			}
 			now := time.Now()
 			sessionNew := hex.EncodeToString(secret[:])
+			if accounts.pg {
+				if shared.issue(sessionNew, session, a, recovered, lifetime) != nil {
+					reply(w, 503, obj{"error": "공유 세션 생성 실패"})
+					return
+				}
+				cookie(sessionNew, int(lifetime.Seconds()))
+				http.Redirect(w, r, "/console/", 303)
+				return
+			}
 			mu.Lock()
 			for k, v := range sessions {
 				if !v.After(now) {
@@ -226,6 +264,20 @@ func standaloneLogin(dir, publicOrigin, tokenFile string, next http.Handler, pri
 		mu.Lock()
 		active := sessions[session]
 		mu.Unlock()
+		if accounts.pg {
+			v, e := shared.read(r.Context(), session)
+			if e != nil && !errors.Is(e, sql.ErrNoRows) {
+				reply(w, 503, obj{"error": "공유 세션 조회 실패"})
+				return
+			}
+			active = v
+			if e == nil {
+				life, stop := context.WithDeadline(r.Context(), active.Time)
+				defer stop()
+				active.life = life
+				go shared.watch(life, session, stop)
+			}
+		}
 		valid := active.After(time.Now())
 		var principal consoleAccount
 		if valid {
@@ -270,6 +322,10 @@ func standaloneLogin(dir, publicOrigin, tokenFile string, next http.Handler, pri
 			return
 		}
 		if r.URL.Path == "/console/sessions" {
+			if accounts.pg {
+				shared.manage(w, r, principal, session)
+				return
+			}
 			accounts.sessionAPI(w, r, principal, session, &mu, sessions)
 			return
 		}
@@ -279,6 +335,10 @@ func standaloneLogin(dir, publicOrigin, tokenFile string, next http.Handler, pri
 				cfg = primary[0]
 			}
 			accounts.reviewAccess(w, r, principal, cfg, selectedToken)
+			return
+		}
+		if r.URL.Path == "/console/account-mail" {
+			mailer.admin(w, r, principal)
 			return
 		}
 		if r.URL.Path == "/console/accounts" {
@@ -301,6 +361,11 @@ func standaloneLogin(dir, publicOrigin, tokenFile string, next http.Handler, pri
 		r.Header.Set("Authorization", "Bearer "+strings.TrimSpace(string(token)))
 		identity, impersonated := r.Context().Value(localIdentityKey{}).(localIdentity)
 		guard := func() bool {
+			if accounts.pg {
+				if _, err := shared.read(context.Background(), session); err != nil {
+					return false
+				}
+			}
 			current, err := accounts.account(principal.Name)
 			if err != nil || current.Disabled || current.ID != principal.ID || current.Version != principal.Version || current.Admin != principal.Admin {
 				return false
@@ -336,5 +401,5 @@ func writeLocalLogin(w http.ResponseWriter, status int, message string, pending 
 	w.WriteHeader(status)
 	fmt.Fprintf(w, `<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%%3Csvg%%20xmlns%%3D%%22http%%3A%%2F%%2Fwww.w3.org%%2F2000%%2Fsvg%%22%%20viewBox%%3D%%220%%200%%20100%%20100%%22%%3E%%3Crect%%20width%%3D%%22100%%22%%20height%%3D%%22100%%22%%20rx%%3D%%2223%%22%%20fill%%3D%%22%%23FFDC40%%22%%2F%%3E%%3Cg%%20transform%%3D%%22translate(-1%%201)%%22%%3E%%3Cpath%%20fill%%3D%%22%%231E1F1C%%22%%20d%%3D%%22M15%%2028H26V47L41%%2028H55L36%%2051L56%%2076H42L26%%2055V76H15ZM58%%2028H69V76H58Z%%20M72%%2024Q74%%2016%%2083%%2016C94%%2016%%2096%%2026%%2089%%2032L83%%2037H93V43H72V38L84%%2027Q89%%2021%%2083%%2022Q80%%2022%%2078%%2027Z%%22%%2F%%3E%%3C%%2Fg%%3E%%3C%%2Fsvg%%3E"><title>KI² Console 로그인</title><style>
 *{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:20px;background:#f3f4f6;color:#222;font:16px system-ui}main{width:min(100%%,400px);padding:24px;border:1px solid #d9d9d9;border-radius:12px;background:#fff}h1{margin:0;font-size:25px}form,label{display:grid;gap:8px}form{gap:14px}input,button{width:100%%;min-height:44px;border:1px solid #bcbcbc;border-radius:6px;padding:8px 12px;font:inherit}button{border-color:#e9b800;background:#ffda35;color:#262015;font-weight:650}p[role=alert]{color:#a32323}p[role=alert]:empty{display:none}
-</style><main><h1 style="display:flex;align-items:center;gap:9px"><svg class="ki2-mark" role="img" aria-label="KI²" width="42" height="42" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><path fill="#FFDC40" d="M45 3Q50 0 55 3L89 22Q94 25 94 31V69Q94 75 89 78L55 97Q50 100 45 97L11 78Q6 75 6 69V31Q6 25 11 22Z"/><g transform="translate(8 11) scale(.79)"><path fill="#1E1F1C" d="M15 28H26V47L41 28H55L36 51L56 76H42L26 55V76H15ZM58 28H69V76H58Z M72 24Q74 16 83 16C94 16 96 26 89 32L83 37H93V43H72V38L84 27Q89 21 83 22Q80 22 78 27Z"/></g></svg> Console 로그인</h1><p>KI² Console 계정으로 로그인하세요.</p><p role="alert">%s</p><form action="/login" method="post">%s<label>아이디<input name="username" required maxlength="64" autocomplete="username"></label><label>비밀번호<input type="password" name="password" required maxlength="72" autocomplete="current-password"></label><label>2단계 인증 사용 시<input type="password" name="otp" maxlength="64" autocomplete="one-time-code" placeholder="인증 앱 코드 또는 복구 코드"></label><button>로그인</button></form>%s<p><a href="https://www.terminal-lab.kr/?view=magnum">터미널랩 계정으로 로그인</a></p>%s</main></html>`, message, loginOptions, providerLink, setupLink)
+</style><main><h1 style="display:flex;align-items:center;gap:9px"><svg class="ki2-mark" role="img" aria-label="KI²" width="42" height="42" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><path fill="#FFDC40" d="M45 3Q50 0 55 3L89 22Q94 25 94 31V69Q94 75 89 78L55 97Q50 100 45 97L11 78Q6 75 6 69V31Q6 25 11 22Z"/><g transform="translate(8 11) scale(.79)"><path fill="#1E1F1C" d="M15 28H26V47L41 28H55L36 51L56 76H42L26 55V76H15ZM58 28H69V76H58Z M72 24Q74 16 83 16C94 16 96 26 89 32L83 37H93V43H72V38L84 27Q89 21 83 22Q80 22 78 27Z"/></g></svg> Console 로그인</h1><p>KI² Console 계정으로 로그인하세요.</p><p role="alert">%s</p><form action="/login" method="post">%s<label>아이디<input name="username" required maxlength="64" autocomplete="username"></label><label>비밀번호<input type="password" name="password" required maxlength="72" autocomplete="current-password"></label><label>2단계 인증 사용 시<input type="password" name="otp" maxlength="64" autocomplete="one-time-code" placeholder="인증 앱 코드 또는 복구 코드"></label><button>로그인</button></form>%s%s</main></html>`, message, loginOptions, providerLink, setupLink)
 }

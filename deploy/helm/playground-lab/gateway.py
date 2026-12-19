@@ -9,7 +9,7 @@ lock=threading.Lock()
 users={}
 hits=deque()
 ttl=int(os.getenv('TTL','900'))
-origin=os.getenv('ORIGIN','https://play-ki2.dustbox.kr')
+origin=os.getenv('ORIGIN','https://localhost')
 if not 60<=ttl<=900:raise ValueError('TTL must be 60..900 seconds')
 flag=root/'STOP'
 def task(s,action):

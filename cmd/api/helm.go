@@ -693,33 +693,3 @@ func (e *engine) helm(ctx context.Context, actor string, b input, approved *chan
 	}
 	return 200, obj{"ok": true}
 }
-
-// This command is only available to the local provisioning process, never HTTP.
-func bootstrap() error {
-	var p struct {
-		Server, Chart, Image, PullSecret        string
-		CA, Cert, Key                           []byte
-		UserID                                  int64
-		AllNamespaces, ReconcileBinding, Alerts bool
-	}
-	if err := json.NewDecoder(io.LimitReader(os.Stdin, 1<<20)).Decode(&p); err != nil || p.UserID < 1 || !filepath.IsAbs(p.Chart) || len(p.CA) == 0 || len(p.Key) == 0 || len(p.Cert) == 0 || !strings.Contains(p.Image, "@sha256:") {
-		return errors.New("invalid bootstrap")
-	}
-	cfg := &rest.Config{Host: p.Server, TLSClientConfig: rest.TLSClientConfig{CAData: p.CA, CertData: p.Cert, KeyData: p.Key}}
-	b := input{Namespace: "ki2-system", Name: "ki2-console", Action: "upgrade"}
-	a, err := sdk(cfg, b.Namespace)
-	if err != nil {
-		return err
-	}
-	ch, err := loader.Load(p.Chart)
-	if err != nil {
-		return err
-	}
-	if _, err = getRelease(a, b.Name, 0); errors.Is(err, driver.ErrReleaseNotFound) {
-		b.Action = "install"
-	} else if err != nil {
-		return err
-	}
-	vals := obj{"image": p.Image, "registry": obj{"pullSecret": p.PullSecret}, "terminalLab": obj{"userId": strconv.FormatInt(p.UserID, 10), "allNamespaces": p.AllNamespaces, "reconcileBinding": p.ReconcileBinding}, "addons": obj{"alerts": p.Alerts}}
-	return deployChart(context.Background(), a, b, ch, vals, true)
-}

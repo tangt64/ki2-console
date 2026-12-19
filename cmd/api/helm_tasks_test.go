@@ -47,3 +47,53 @@ func TestHelmTaskIsolation(t *testing.T) {
 	}
 	t.Fatal("revoked account")
 }
+
+func TestHelmWorkerRestart(t *testing.T) {
+	t.Setenv("KI2_NOTICE_DIR", t.TempDir())
+	cfg := &rest.Config{Host: "https://test.invalid"}
+	ctx := context.WithValue(context.Background(), noticePrincipal{}, "alice")
+	owner, err := noticeOwner(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := noticeDB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err = taskTables(db); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UnixMilli()
+	for id, hb := range map[string]int64{"lost": now - 100000, "live": now} {
+		if _, err = db.Exec("INSERT INTO helm_tasks(id,owner,target,state,started,heartbeat,done,releases) VALUES(?,?,?,'running',?,?,1,?)", id, owner, id, now-120000, hb, `["one","two"]`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err = db.Exec("INSERT INTO helm_lines(task,line) VALUES('lost','one installed')"); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		e := newEngine(io.Discard)
+		code, res := e.taskAPI(ctx, cfg, "alice", `{"Op":"list"}`)
+		if code != 200 {
+			t.Fatal(code)
+		}
+		items := res["items"].([]helmTask)
+		if len(items) != 2 {
+			t.Fatal(items)
+		}
+		for _, item := range items {
+			if item.State != map[string]string{"lost": "interrupted", "live": "running"}[item.ID] || item.Done != 1 {
+				t.Fatal(item)
+			}
+		}
+		code, res = e.taskAPI(ctx, cfg, "alice", `{"Op":"logs","ID":"lost"}`)
+		if code != 200 || string(wire(res["lines"])) != `["one installed"]` {
+			t.Fatal(code, res)
+		}
+	}
+}

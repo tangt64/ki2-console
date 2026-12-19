@@ -15,7 +15,7 @@ class Verification(pod_lab.Practice):
         if spec.get('podSelector')!={} or spec.get('ingress') or spec.get('egress') or set(spec['policyTypes'])!={'Ingress','Egress'}:raise PermissionError()
 
     def verify_network(self,p):
-        if p['spec']['nodeName']!=os.environ['KI2_VERIFY_NODE']:raise PermissionError()
+        if p['spec']['nodeName'] not in pod_lab.pool_capacity.allowed_workers():raise PermissionError()
         if not p['metadata'].get('annotations',{}).get('cni.projectcalico.org/podIP'):raise PermissionError()
         import ipaddress
         target=str(ipaddress.ip_address(lab.k('get','svc','kubernetes','-n','default','-o','jsonpath={.spec.clusterIP}')))

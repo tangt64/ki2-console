@@ -23,8 +23,8 @@ async function helm(ctx,ns,args,values) {
   const dir=await mkdtemp(join(tmpdir(),'ki2-release-'))
   try {
     const {server,ca,cert,key,headers}=ctx.transport
-    const user=cert?{'client-certificate-data':cert.toString('base64'),'client-key-data':key.toString('base64'),as:headers['Impersonate-User']}:{token:headers.authorization.slice(7)}
-    if (cert && !/^ki2:terminal-lab:[1-9]\d*$/.test(user.as)) fail(403,'포털 사용자 확인 실패')
+    if (cert || !headers.authorization?.startsWith('Bearer ')) fail(403,'사용자 인증 필요')
+    const user={token:headers.authorization.slice(7)}
     const config={apiVersion:'v1',kind:'Config','current-context':'ki2',
       clusters:[{name:'c',cluster:{server:server.origin,'certificate-authority-data':ca?.toString('base64')}}],
       contexts:[{name:'ki2',context:{cluster:'c',user:'u',namespace:ns}}],users:[{name:'u',user}]}

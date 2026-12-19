@@ -1,6 +1,6 @@
 {
   "name": "ki2-console",
-  "version": "0.2.0-beta.4",
+  "version": "0.2.0-beta.5",
   "private": true,
   "type": "module",
   "license": "Apache-2.0",
@@ -9,13 +9,10 @@
   },
   "scripts": {
     "dev:kube": "go run -tags ki2dev ./cmd/api local-dev",
-    "dev:portal": "node tools/dev/portal.mjs",
     "dev": "node tools/dev/server.mjs",
     "start": "go run ./cmd/api",
     "demo": "node server/main.mjs --demo",
     "test": "node --check web/console.js && node --test tests/*.test.mjs",
-    "test:sso:cases": "node --test tests/sso/browser.test.mjs tests/sso/vm-jobs.test.mjs",
-    "test:sso": "node tests/sso/run.mjs",
     "operator": "node operator/main.mjs",
     "offline": "node tools/offline.mjs",
     "check": "npm test && helm lint deploy/helm/ki2-console"

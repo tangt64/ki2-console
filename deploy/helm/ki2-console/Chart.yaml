@@ -1,7 +1,7 @@
 apiVersion: v2
 name: ki2-console
-version: 0.2.0-beta.4
-appVersion: 0.2.0-beta.4
+version: 0.2.0-beta.5
+appVersion: 0.2.0-beta.5
 icon: https://play-ki2.dustbox.kr/ki2-logo.png
 description: Namespaced operator for the KI² operations console
 

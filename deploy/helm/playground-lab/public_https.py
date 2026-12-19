@@ -4,7 +4,7 @@ from http.cookies import SimpleCookie
 from urllib.parse import parse_qs, urlsplit
 from http.server import ThreadingHTTPServer
 import guard_gateway as base
-import admin_web
+import admin_web, invite_mail
 
 ROOT=base.ROOT
 ORIGIN=base.ORIGIN
@@ -50,8 +50,22 @@ class Secure(base.Edge):
 
     def invitation(self):
         post=self.command=='POST'
-        if post and (self.headers.get_all('Origin')!=[ORIGIN] or self.headers.get('Transfer-Encoding') or self.headers.get('Content-Length','0')!='0'):
-            return self.error(403)
+        mode=invite_mail.provider()
+        if mode not in ('smtp','webhook','browser','disabled','internal-api'):return self.error(503)
+        if mode=='disabled' and post:return self.error(403)
+        enabled=mode not in ('browser','disabled')
+        email=None
+        if post:
+            h=self.headers
+            if h.get_all('Origin')!=[ORIGIN] or h.get('Transfer-Encoding') or len(h.get_all('Content-Length',[]))>1:
+                return self.error(403)
+            size=h.get('Content-Length','0')
+            if not re.fullmatch('[0-9]{1,3}',size) or int(size)>400:return self.error(413)
+            if enabled:
+                try:
+                    email=invite_mail.address(json.loads(self.rfile.read(int(size)))['email'])
+                except (ValueError,KeyError,TypeError):return self.error(400)
+            elif int(size):return self.error(400)
         now=int(time.time())
         item=SimpleCookie(self.headers.get('Cookie','')).get('__Host-request')
         token=item.value if item else ''
@@ -61,16 +75,24 @@ class Secure(base.Edge):
             con.execute('BEGIN IMMEDIATE')
             con.execute('DELETE FROM requests WHERE expires<=?',(now,))
             row=con.execute('SELECT name,approved FROM requests WHERE id=?',(key,)).fetchone()
+            if mode=='disabled':row=None
             if row and row[1]==-1 and post:row=None
             if not row and post:
                 if con.execute('SELECT count(*) FROM requests').fetchone()[0]>=100:return self.error(429)
+                if email and con.execute('SELECT 1 FROM mail_requests WHERE address=?',(email,)).fetchone():
+                    return self.error(409)
                 token=secrets.token_urlsafe(32)
                 row=('guest-'+secrets.token_hex(6),0)
                 con.execute('INSERT INTO requests VALUES(?,?,?,0)',(digest(token),row[0],now+3600))
+                if email:con.execute('INSERT INTO mail_requests(name,address) VALUES(?,?)',(row[0],email))
             if row:
                 payload['name']=row[0]
                 if row[1]==-1:
                     payload={'rejected':True}
+                elif row[1] in (invite_mail.SENDING,invite_mail.SENT,invite_mail.FAILED):
+                    payload['delivery']={3:'sending',4:'sent',5:'failed'}[row[1]]
+                    if row[1]==invite_mail.SENT and not con.execute('SELECT 1 FROM invites WHERE name=? AND expires>?',(row[0],now)).fetchone():
+                        payload['delivery']='expired'
                 elif row[1] in (1,2):
                     code=digest('invite:'+token)
                     if row[1]==1:
@@ -84,6 +106,8 @@ class Secure(base.Edge):
         self.send_header('Cache-Control','private, no-store')
         if post and token:self.send_header('Set-Cookie','__Host-request='+token+'; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=3600')
         self.end_headers()
+        payload['emailEnabled']=enabled
+        payload['directOnly']=mode=='disabled'
         self.wfile.write(json.dumps(payload).encode())
 
     def forward(self):
@@ -141,6 +165,7 @@ if __name__=='__main__':
     with db() as con:
         admin_web.init(con)
         con.execute('CREATE TABLE IF NOT EXISTS requests (id TEXT PRIMARY KEY,name TEXT UNIQUE,expires INTEGER,approved INTEGER)')
+        invite_mail.init(con)
         for table in ('auth','invites'):
             con.execute(f'CREATE TABLE IF NOT EXISTS {table} (id TEXT PRIMARY KEY,name TEXT UNIQUE,expires INTEGER)')
     con.close()

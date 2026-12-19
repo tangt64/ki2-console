@@ -165,16 +165,6 @@ spec:
             - name: KI2_HELM_METALLB_ENABLED
               value: {{ .helmOCI.enableInfrastructureCharts | default false | quote }}
             {{- end }}
-            - name: KI2_RELEASE
-              value: {{ .Release.Name | quote }}
-            - name: KI2_ACCESS_NAMESPACE
-              value: {{ .Values.terminalLab.namespace | quote }}
-            - name: KI2_ALL_NAMESPACES
-              value: {{ .Values.terminalLab.allNamespaces | quote }}
-            {{- if and .Values.terminalLab.reconcileBinding .Values.terminalLab.userId }}
-            - name: KI2_BIND_USER
-              value: {{ .Values.terminalLab.userId | quote }}
-            {{- end }}
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true

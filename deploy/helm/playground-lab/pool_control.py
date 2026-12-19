@@ -44,12 +44,18 @@ def dispatch(msg):
         with lock:
             if owner in leases or len(leases)>=full.capacity or len(full.owned())>=full.capacity or not healthy():
                 raise PermissionError()
+            if full.capacity>5:
+                full.pod_lab.check_worker()
             lease=full.Lab()
             lease.owner=owner
             lease.end=min(lease.end,int(msg['end']))
             if lease.end<=time.time()+30:raise PermissionError()
             leases[owner]=lease
-        lease.start()
+        try:
+            lease.start()
+        except Exception:
+            lease.end=0
+            raise
         # Only the short-lived demo visitor config is returned, not the host or virtual admin.
         if full.stop.exists() or lease.end<=time.time():raise PermissionError()
         return dict(visitor=json.loads(lease.file.read_text()))
@@ -99,7 +105,9 @@ def reap():
 def serve():
     full.host()
     SOCKET.unlink(missing_ok=True)
-    with socketserver.ThreadingUnixStreamServer(str(SOCKET),Control) as server:
+    class PoolServer(socketserver.ThreadingUnixStreamServer):
+        request_queue_size=max(16,full.capacity+8)
+    with PoolServer(str(SOCKET),Control) as server:
         os.chown(SOCKET,-1,int(os.environ['KI2_BROKER_GID']))
         SOCKET.chmod(0o660)
         threading.Thread(target=reap,daemon=True).start()

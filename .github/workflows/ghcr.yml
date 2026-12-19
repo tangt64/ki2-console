@@ -68,9 +68,23 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Linux AMD64 이미지 빌드
+      - name: Linux AMD64 이미지 준비 및 검증
         run: |
           set -euo pipefail
+          # beta.5 uses only the standalone OCI artifact tested for 24 hours.
+          if [[ "$GITHUB_REF" == refs/tags/v0.2.0-beta.5 ]]; then
+            archive="$RUNNER_TEMP/console.oci"
+            url="https://github.com/tangt64/ki2-console/releases/download/v0.2.0-beta.5/console.oci"
+            curl --fail --silent --show-error --location --proto '=https' --retry 15 --retry-delay 20 --retry-all-errors --max-time 120 --retry-max-time 600 -o "$archive" "$url"
+            echo "b7e2ebc850c0cdb7cb894bbad2b3823122d12e1f196f9a27c27f1078a9fcc9b0  $archive" | sha256sum --check -
+            if ! command -v skopeo >/dev/null; then
+              sudo apt-get update
+              sudo apt-get install -y skopeo
+            fi
+            skopeo copy "oci-archive:$archive" "docker-daemon:$IMAGE:$VERSION"
+            test "$(docker image inspect --format '{{.Id}}' "$IMAGE:$VERSION")" = 'sha256:b6454f204a7a1e2032db9c38d323d1f0f520883854a7504401439bdcd35a6c7a'
+            exit 0
+          fi
           docker build --platform linux/amd64 -f Containerfile \
             --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
             --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" \

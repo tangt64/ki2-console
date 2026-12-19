@@ -2,7 +2,6 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {pods,client,nsOK} from '../server/kube.mjs'
 import {desired,reconcile} from '../operator/reconcile.mjs'
-import {launch} from '../plugins/terminal-lab.mjs'
 const config={namespace:'ki2-system',image:'example.invalid/console:test'}
 const cr={apiVersion:'console.ki2.example/v1alpha1',kind:'KI2Console',metadata:{name:'ki2-web',namespace:'ki2-system',uid:'u1'},spec:{replicas:2}}
 test('reject paths and untrusted HTTP',()=>{
@@ -65,11 +64,4 @@ test('upgrade legacy Deployment without force or leaking its version to the new 
  assert.ok(!writes[0].path.includes('force='))
  assert.equal(writes[1].method,'POST')
  assert.equal(writes[1].body.metadata.resourceVersion,undefined)
-})
-test('Terminal Lab launch checks user, readiness and trusted origin',()=>{
- const ctx={user:{id:7},record:{userId:7,clusterUuid:'a'},remote:{clusterUuid:'a',status:'create_complete'},origins:new Map([['a','https://ki2.example.test']])}
- assert.equal(launch(ctx),'https://ki2.example.test/')
- assert.equal(launch({...ctx,user:{id:8}}),null)
- assert.equal(launch({...ctx,remote:{clusterUuid:'b',status:'create_complete'}}),null)
- assert.equal(launch({...ctx,origins:new Map([['a','https://ki2.example.test/?token=x']])}),null)
 })

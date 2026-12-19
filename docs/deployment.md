@@ -35,7 +35,7 @@ Helm 관리의 저장소 관리에서 Flux HelmRepository의 주소와 주기, �
 
 ## 인증이 필요한 OCI 차트
 
-설치 네임스페이스에서 읽기 전용 레지스트리 계정의 기존 `kubernetes.io/dockerconfigjson` Secret을 `integrations.helmOCI.credentialsSecret`으로 지정합니다. `integrations.helmOCI.charts`에는 신뢰하는 레지스트리의 다이제스트 고정 차트 주소를 넣습니다. Operator는 Secret을 콘솔에 읽기 전용으로 마운트하며 레지스트리 비밀번호를 Values에 넣을 필요가 없습니다. 터미널랩의 별도 Go 프로세스가 카탈로그를 처리하는 경우 그 프로세스에 같은 형식의 파일을 마운트하고 `KI2_HELM_OCI_AUTH_FILE`에 경로를 지정합니다. 이 설정은 차트 다운로드 인증에 사용됩니다. 배포한 워크로드의 이미지 풀 인증은 대상 네임스페이스의 이미지 풀 Secret에서 설정합니다.
+설치 네임스페이스에서 읽기 전용 레지스트리 계정의 기존 `kubernetes.io/dockerconfigjson` Secret을 `integrations.helmOCI.credentialsSecret`으로 지정합니다. `integrations.helmOCI.charts`에는 신뢰하는 레지스트리의 다이제스트 고정 차트 주소를 넣습니다. Operator는 Secret을 콘솔에 읽기 전용으로 마운트하며 레지스트리 비밀번호를 Values에 넣을 필요가 없습니다. 별도 Go 프로세스가 카탈로그를 처리하는 경우 그 프로세스에 같은 형식의 파일을 마운트하고 `KI2_HELM_OCI_AUTH_FILE`에 경로를 지정합니다. 이 설정은 차트 다운로드 인증에 사용됩니다. 배포한 워크로드의 이미지 풀 인증은 대상 네임스페이스의 이미지 풀 Secret에서 설정합니다.
 
 ## Grafana 관리자 Secret
 
@@ -115,7 +115,7 @@ Pod 목록에서 Alertmanager의 **로그 · 터미널**을 열고 `alertmanager
 
 `KI2_API=https://kubernetes.default.svc`, `KI2_CA=/trust/ca.crt`는 컨트롤러에서 지정합니다. 로컬 검증에는 신뢰하는 API HTTPS 원점과 CA 파일 경로로 환경 변수를 설정하고 `npm start`를 사용합니다. Kube API 주소를 사용자 입력으로 받지 않습니다.
 
-인증 프록시는 외부 Authorization 헤더를 제거하고, 인증 후 API 서버가 신뢰하는 사용자별 bearer 토큰을 주입합니다. issuer, audience, 그룹 매핑과 만료 검증을 배포 환경에 맞춥니다. API 요청은 [SelfSubjectAccessReview](https://kubernetes.io/docs/reference/access-authn-authz/authorization/)와 실제 자원 목록 요청 모두 같은 토큰을 씁니다. 각 종류의 list 권한이 필요합니다. 포털 내장 경로는 [터미널랩 SSO 및 자동 설치](portal-alpha2.md)를 참조하세요. API 서버의 인증 및 인가 결과가 최종 기준입니다. 별도 Ingress, TLS, 프록시 및 접근 네트워크 제한은 포함하지 않았습니다.
+인증 프록시는 외부 Authorization 헤더를 제거하고, 인증 후 API 서버가 신뢰하는 사용자별 bearer 토큰을 주입합니다. issuer, audience, 그룹 매핑과 만료 검증을 배포 환경에 맞춥니다. API 요청은 [SelfSubjectAccessReview](https://kubernetes.io/docs/reference/access-authn-authz/authorization/)와 실제 자원 목록 요청 모두 같은 토큰을 씁니다. 각 종류의 list 권한이 필요합니다. API 서버의 인증 및 인가 결과가 최종 기준입니다. 별도 Ingress, TLS, 프록시 및 접근 네트워크 제한은 포함하지 않았습니다.
 
 기본 감사 이벤트는 stdout으로 내보냅니다. 외부 수집기에서 보존하거나, 단일 프로세스에서 쓰기 가능한 영속 볼륨 경로를 KI2_AUDIT_FILE에 지정합니다. 다중 복제본에서는 중앙 수집기를 권장합니다. 실제 사용자 식별 감사는 API 서버 감사 로그와 상관 분석합니다. 화면의 예시 계정은 이 서버에 로그인할 수 없습니다.
 
@@ -125,7 +125,7 @@ Pod 목록에서 Alertmanager의 **로그 · 터미널**을 열고 `alertmanager
 
 `npm run offline`은 dist에 데모 TAR, Helm 패키지, SHA256SUMS를 생성합니다. 이미지 반입이 필요하면 `npm run offline -- /path/to/image.tar`로 별도 export한 이미지를 포함합니다. 대상에서 해시와 서명을 확인하고 내부 Registry에 적재한 후 해당 이미지 주소를 지정합니다. 기본 묶음에 실행 이미지나 외부 구성 요소는 포함되지 않습니다.
 
-Prometheus 서비스의 포트 이름이 `http-web`이면 `integrations.prometheus.portName=http-web`을 설정합니다. 터미널랩 Go 연동 프로세스에는 같은 값의 `KI2_PROMETHEUS_PORT_NAME`을 전달합니다. 기본값은 `http`입니다.
+Prometheus 서비스의 포트 이름이 `http-web`이면 `integrations.prometheus.portName=http-web`을 설정합니다. 외부 Go 프로세스에는 같은 값의 `KI2_PROMETHEUS_PORT_NAME`을 전달합니다. 기본값은 `http`입니다.
 
 ## KubeVirt 증분 백업 일정
 

@@ -4,10 +4,13 @@ from pathlib import Path
 
 def control(request):
     from invite import issue
+    import invite_mail
     root=Path(os.environ['KI2_RUN'])/'auth'
-    if os.getuid()!=60541: raise PermissionError()
+    if os.getuid()!=int(os.environ.get('KI2_EDGE_UID','60541')): raise PermissionError()
     op=request['action']
     name=request.get('name','')
+    if op in ('approve','resend') and invite_mail.provider()=='disabled':raise ValueError()
+    if op=='issue' and invite_mail.queued():raise ValueError()
     if op=='issue':
         dest=root/('issue-'+secrets.token_hex(16))
         try:
@@ -16,7 +19,11 @@ def control(request):
         finally: dest.unlink(missing_ok=True)
     with sqlite3.connect(root/'access.db',timeout=5) as db:
         now=int(time.time())
-        if op=='approve':
+        db.execute('DELETE FROM requests WHERE expires<=?',(now,))
+        db.commit()
+        if op in ('approve','resend') and invite_mail.deliver(db,name,op):
+            now=int(time.time())
+        elif op=='approve':
             if not db.execute('UPDATE requests SET approved=1 WHERE name=? AND approved=0 AND expires>?',(name,now)).rowcount:raise ValueError()
         elif op=='reject':
             if not db.execute('UPDATE requests SET approved=-1 WHERE name=? AND approved=0 AND expires>?',(name,now)).rowcount:raise ValueError()
@@ -25,11 +32,21 @@ def control(request):
             for t in ('auth','invites','requests'):
                 db.execute(f'DELETE FROM {t} WHERE name=?',(name,))
         elif op!='list':raise ValueError()
-        return {'rows':db.execute("SELECT name,CASE WHEN approved=-1 THEN '거절' WHEN approved=0 THEN '신청' ELSE '승인' END,expires FROM requests WHERE approved<2 AND expires>? UNION ALL SELECT name,'발급',expires FROM invites WHERE expires>? UNION ALL SELECT name,'접속 허용',expires FROM auth WHERE expires>? ORDER BY 3",(now,now,now)).fetchall()}
+        if op=='revoke' and invite_mail.queued():
+            db.execute('DELETE FROM links WHERE name=?',(name,))
+        if op=='reject':db.execute('DELETE FROM mail_requests WHERE name=?',(name,))
+        mail={n:invite_mail.masked(v) for n,v in db.execute('SELECT name,address FROM mail_requests')}
+        rows=db.execute("SELECT name,CASE WHEN approved=-1 THEN '거절' WHEN approved=0 THEN '신청' ELSE '승인' END,expires FROM requests WHERE approved<2 AND expires>? UNION ALL SELECT name,'발급',expires FROM invites WHERE expires>? UNION ALL SELECT name,'접속 허용',expires FROM auth WHERE expires>? ORDER BY 3",(now,now,now)).fetchall()
+        rows.extend(db.execute('''SELECT r.name,CASE WHEN approved=3 THEN '전송 중'
+            WHEN approved=5 THEN '전송 실패' WHEN i.expires>? THEN '메일 발급' ELSE '코드 만료' END,
+            CASE WHEN i.expires>? THEN i.expires ELSE r.expires END FROM requests r
+            LEFT JOIN invites i ON r.name=i.name WHERE r.approved>=3 AND r.expires>?''',(now,now,now)))
+        return {'rows':[x for x in rows if x[1]!='발급' or x[0] not in mail],'mail':mail}
 
 def remote(request):
-    args=['ssh','-o','BatchMode=yes','-o','StrictHostKeyChecking=yes',os.environ.get('KI2_ADMIN_SSH_HOST','ki2-playground'),'podman','exec','-i','-u','60541:60541','-e','KI2_RUN=/run/ki2','-w','/tmp/b4/deploy/helm/playground-lab','ki2-b4-edge','python3','invite_admin.py','--stdio']
-    if os.name=='nt':args=['wsl.exe','-d','Rocky-9','--']+args
+    args=json.loads(os.environ['KI2_ADMIN_COMMAND_JSON'])
+    if not isinstance(args,list) or not args or not all(isinstance(arg,str) and arg for arg in args):
+        raise ValueError('KI2_ADMIN_COMMAND_JSON must be an argv array')
     return json.loads(subprocess.run(args,input=json.dumps(request).encode(),capture_output=True,check=True,timeout=25).stdout)
 
 def window():

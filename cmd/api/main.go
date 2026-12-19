@@ -93,25 +93,6 @@ func (engine *engine) gateway(base rest.Config, files assets, audit io.Writer) h
 }
 
 // Portal input is passed only on a private pipe, never on a public HTTP route.
-func portalList() error {
-	var in struct {
-		Server, Resource, Namespace string
-		CA, Cert, Key               []byte
-		UserID                      int64
-		Groups                      []string
-	}
-	if err := json.NewDecoder(io.LimitReader(os.Stdin, 1<<20)).Decode(&in); err != nil || in.UserID < 1 || !validPortalGroups(in.Groups) || len(in.CA) == 0 || len(in.Cert) == 0 || len(in.Key) == 0 {
-		return errors.New("invalid connection")
-	}
-	c, err := kube(&rest.Config{Host: in.Server, TLSClientConfig: rest.TLSClientConfig{CAData: in.CA, CertData: in.Cert, KeyData: in.Key}, Impersonate: rest.ImpersonationConfig{UserName: fmt.Sprintf("ki2:terminal-lab:%d", in.UserID), Groups: in.Groups}})
-	if err != nil {
-		return errors.New("invalid client")
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 24*time.Second)
-	defer cancel()
-	status, data := list(ctx, c, in.Resource, in.Namespace, settingsForCluster(in.Server).DNSDomain)
-	return json.NewEncoder(os.Stdout).Encode([]any{status, data})
-}
 func env(key, def string) string {
 	if s := os.Getenv(key); s != "" {
 		return s
@@ -194,26 +175,15 @@ func main() {
 		log.Fatal(devEntry())
 	}
 
-	if len(os.Args) == 1 || os.Args[1] == "portal-ops" {
+	if len(os.Args) == 1 {
 		if initState() != nil {
 			log.Fatal("shared state initialization failed")
 		}
 	}
-	var e error
-	if len(os.Args) == 2 && os.Args[1] == "bootstrap" {
-		if bootstrap() != nil {
-			log.Fatal("Helm bootstrap failed")
-		}
-		return
+	if len(os.Args) != 1 {
+		log.Fatal("unsupported command")
 	}
-	if len(os.Args) == 2 && (os.Args[1] == "portal-ops" || os.Args[1] == "portal-watch") {
-		e = portalOps()
-	} else if len(os.Args) == 2 && os.Args[1] == "portal-list" {
-		e = portalList()
-	} else {
-		e = serve()
-	}
-	if e != nil {
-		log.Fatal(e)
+	if err := serve(); err != nil {
+		log.Fatal(err)
 	}
 }

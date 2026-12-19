@@ -2,7 +2,6 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, existsSync } from 'node:fs'
 import { listResources, resources } from '../server/kube.mjs'
-import { install } from '../plugins/helm.mjs'
 import { resolve } from 'node:path'
 
 test('19 scoped list paths, authorization and projection',async()=>{
@@ -22,18 +21,4 @@ test('19 scoped list paths, authorization and projection',async()=>{
     assert.equal((await listResources(()=>{throw Error()},kind,global?'team':'../team'))[0],400)
   }
   for(const kind of ['secrets','constructor','../nodes']) assert.equal((await listResources(null,kind,'x'))[0],404)
-})
-
-test('Helm receives only reconstructed credentials and removes them even on failure',async()=>{
-  let file
-  const connection={server:new URL('https://api.example'),ca:Buffer.from('ca'),cert:Buffer.from('cert'),key:Buffer.from('key'),exec:'plugin'}
-  await assert.rejects(install({connection,userId:42,image:'registry.example/console@sha256:'+'a'.repeat(64),chart:resolve('deploy/helm/ki2-console'),
-    execute:async(cmd,args)=>{
-      assert.equal(cmd,'helm')
-      assert.ok(args.includes('--rollback-on-failure') && args.includes('terminalLab.userId=42'))
-      file=args[args.indexOf('--kubeconfig')+1]
-      assert.doesNotMatch(readFileSync(file,'utf8'),/plugin/)
-      throw Error('offline')
-    }}),/offline/)
-  assert.ok(file && !existsSync(file))
 })

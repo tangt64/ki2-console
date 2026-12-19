@@ -22,6 +22,7 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go test -race ./...
-      - run: go build -o /tmp/ki2-api ./cmd/api && KI2_GO_BINARY_TEST=/tmp/ki2-api node --test tests/go-compat.test.mjs
+      - run: go build -o /tmp/ki2-api ./cmd/api
+      - run: KI2_GO_BINARY_TEST=/tmp/ki2-api node --test tests/go-compat.test.mjs
       - run: helm lint deploy/helm/ki2-console
       - run: helm template ki2 deploy/helm/ki2-console --include-crds -n ki2-system > /dev/null

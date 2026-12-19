@@ -12,7 +12,7 @@ helm lint deploy/helm/ki2-console
 helm template ki2 deploy/helm/ki2-console --namespace ki2-system --include-crds
 ```
 
-단위 테스트는 Kubernetes 응답과 터미널랩 접속 정보를 모의 데이터로 구성합니다.
+단위 테스트는 Kubernetes 응답과 인증 정보를 모의 데이터로 구성합니다.
 
 ## 브라우저 검사
 

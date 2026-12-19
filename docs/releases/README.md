@@ -2,6 +2,8 @@
 
 기본 브랜치는 **beta**입니다. 후보 문서는 태그 발행을 보장하지 않습니다. [GitHub 태그](https://github.com/tangt64/ki2-console/tags) · [Gitea 태그](https://git.vlab.dustbox.kr/terminal-lab/ki2-console/tags)
 
+- [v0.2.0-beta.5](v0.2.0-beta.5.md) · 독립 설치와 이메일 초대
+- [v0.2.0-beta.4](https://github.com/tangt64/ki2-console/releases/tag/v0.2.0-beta.4) · Playground
 - [v0.2.0-beta.3](v0.2.0-beta.3.md) · 공개 검증 후보
 - [v0.2.0-beta.2](v0.2.0-beta.2.md) · 개발 이력
 - [v0.2.0-alpha.5](v0.2.0-alpha.5.md)

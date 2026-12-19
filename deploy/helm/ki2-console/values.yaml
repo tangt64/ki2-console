@@ -1,12 +1,14 @@
-image: registry.example.invalid/ki2/console:0.2.0-beta.4
+image: registry.example.invalid/ki2/console:0.2.0-beta.5
 createInstance: true
 marketMirror: "" # HTTPS base path, archives keyed by SHA-256
 replicas: 1
 auth:
+  imagePullPolicy: ""
   # Additional standalone targets: cluster name -> Secret containing server, ca.crt and token.
   clusters: {}
   # Standalone only. Secret keys: url, providers.json, key (32 raw bytes).
   postgresSecret: ""
+  mailSecret: "" # profiles.json, mounted read-only
   providersSecret: ""
   totpKeySecret: ""
   bootstrap:
@@ -17,12 +19,6 @@ auth:
   existingSecret: ""
   publicOrigin: ""
   serviceAccountName: ""
-terminalLab:
-  userId: ""
-  namespace: default
-  allNamespaces: false
-  monitoring: false
-  reconcileBinding: false
 registry:
   pullSecret: ""
   externalSecret:

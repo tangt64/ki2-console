@@ -8,6 +8,9 @@ class Proxy:
     def __init__(self,owner):self.owner=owner
     def handle(self,body):return pool_control.request(self.owner,'practice',body=body)
 
+# Bound concurrent cold starts without holding the Unix socket while queued.
+startup_slots=threading.BoundedSemaphore(min(3,full.capacity))
+
 class Visitor(full.Lab):
     def reconcile_service(self,name):
         pool_control.request(self.owner,'service-clean',name=name)
@@ -15,7 +18,15 @@ class Visitor(full.Lab):
     def start(self):
         with self.lock:
             try:
-                cfg=pool_control.request(self.owner,'start',end=self.end)['visitor']
+                while not startup_slots.acquire(timeout=1):
+                    if self.end<=full.time.time()+30 or full.stop.exists():
+                        raise PermissionError()
+                try:
+                    if self.end<=full.time.time()+30 or full.stop.exists():
+                        raise PermissionError()
+                    cfg=pool_control.request(self.owner,'start',end=self.end)['visitor']
+                finally:
+                    startup_slots.release()
                 self.ctx=contextlib.ExitStack()
                 self.file=session.private_config(self.ctx,cfg)
                 self.pod=Proxy(self.owner) if full.real_pods else None
@@ -46,7 +57,7 @@ if __name__=='__main__':
     path=root/'ipc/broker.sock'
     path.unlink(missing_ok=True)
     class BrokerServer(socketserver.ThreadingUnixStreamServer):
-        request_queue_size=32
+        request_queue_size=max(32,full.capacity+8)
     with BrokerServer(str(path),Handler) as server:
         path.chmod(0o660)
         threading.Thread(target=full.sweep,daemon=True).start()

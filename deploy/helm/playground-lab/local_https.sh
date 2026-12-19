@@ -20,7 +20,7 @@ printf 'subjectAltName=IP:127.0.0.1,DNS:localhost\nbasicConstraints=CA:FALSE\nex
 openssl x509 -req -in "$d/tls.csr" -CA "$d/ca.crt" -CAkey "$d/ca.key" -CAcreateserial -out "$r/tls.crt" -days 2 -extfile "$d/ext"
 chown 60541:60541 "$r/tls."*
 python3 build_tour.py
-cp guard_gateway.py public_https.py admin_web.py admin.html invite.py invite_admin.py welcome.html tour.html "$r/app";chmod 644 "$r/app/"*.html;chmod 755 "$r/app";chmod 644 "$r/app/"*.py
+cp guard_gateway.py public_https.py admin_web.py invite_mail.py admin.html invite.py invite_admin.py welcome.html tour.html "$r/app";chmod 644 "$r/app/"*.html;chmod 755 "$r/app";chmod 644 "$r/app/"*.py
 
 users=(a b c d e)
 for user in "${users[@]}";do

@@ -1,5 +1,5 @@
 FROM golang:1.25-bookworm AS api
-ENV GOTOOLCHAIN=go1.26.10
+ENV GOTOOLCHAIN=go1.26.12
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download

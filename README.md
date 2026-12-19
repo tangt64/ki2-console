@@ -4,26 +4,25 @@
 
 [설치 가이드](INSTALL.md)　·　[30분 실습](https://play-ki2.dustbox.kr/)　·　[콘솔 데모](https://play-ki2.dustbox.kr/console/)　·　[릴리스](docs/releases/README.md)
 
-[![KI² Console 시연 · Pod 상태부터 전용 vCluster 실습까지](docs/images/ki2-playground.gif)](https://play-ki2.dustbox.kr/)
+[![KI² Console 시연 · 운영 개요와 자원 토폴로지](docs/images/ki2-playground.gif)](https://play-ki2.dustbox.kr/)
 
-17초 시연은 읽기 전용 콘솔의 Pod·Deployment·Service 화면과 Playground의 ConfigMap 생성·삭제 실습을 차례로 보여줍니다.
+14초 미리보기에서 운영 개요, 자원 토폴로지, 다크 모드와 사용 매뉴얼을 확인하세요. 공개 둘러보기의 beta.5 개발 화면을 사용했습니다.
 
 | 목적 | 시작하기 |
 | --- | --- |
-| 설치 없이 화면 둘러보기 | [콘솔 데모](https://play-ki2.dustbox.kr/console/)에서 실행 자원과 서비스 상태를 확인하세요. beta.4 예시 데이터만 표시되며 실제 인프라는 변경되지 않습니다. |
-| 직접 자원 만들기 | [Playground](https://play-ki2.dustbox.kr/)에서 초대 신청 → 관리자 승인 → 직접 실습하기 → ConfigMap 생성 → 다시 조회 → 삭제 → 실습 종료 순서로 진행하세요. |
-| 내 클러스터 연결 | [Helm 설치](INSTALL.md) 또는 [터미널랩 SSO](docs/terminal-lab.md)를 선택하세요. |
+| 설치 없이 화면 둘러보기 | [콘솔 데모](https://play-ki2.dustbox.kr/console/)에서 실행 자원과 서비스 상태를 확인하세요. beta.5 예시 데이터만 표시되며 실제 인프라는 변경되지 않습니다. |
+| 직접 자원 만들기 | [Playground](https://play-ki2.dustbox.kr/)에서 이메일 신청 → 관리자 승인 → 15분 이내 일회용 코드 입력 → 직접 실습하기 → Pod 실행 → 로그 확인 → 실습 종료 순서로 진행하세요. |
+| 내 클러스터 연결 | [Helm 설치](INSTALL.md)로 독립 설치합니다. |
 
 ## 릴리스 현황
 
-**현재 공개 Playground와 개발 브랜치는 v0.2.0-beta.4입니다.** [초대 관리](https://play-ki2.dustbox.kr/admin)에서 관리자가 신청을 승인하거나 거절하고, 일회용 코드를 발급하고, 접근 권한을 회수할 수 있습니다. 기본 브랜치는 양쪽 모두 `beta`입니다. 공개 실습과 저장소에 게시된 차트·이미지의 버전이 다를 수 있습니다. 설치 전 [버전 목록](docs/releases/README.md)과 차트 정보를 대조하세요.
+**[v0.2.0-beta.5 릴리스 안내](docs/releases/v0.2.0-beta.5.md)** · 독립 설치에서는 자체 관리자 계정과 사용자 관리 기능을 제공합니다. 공개 실습 정원은 동시 10명입니다. 자리가 나면 같은 화면에서 다시 시작하세요.
 
  [Playground 구성](deploy/helm/playground-lab/README.md) · [변경 이력](CHANGELOG.md) · [기존 83초 영상](https://tangt64.github.io/ki2-console/) · [GIF 원본](docs/images/ki2-playground.gif)
 
 ## 설치 전 알아둘 점
 
 - **독립 설치**는 일회용 초기 설정 토큰이나 기존 Secret을 사용합니다. [설치부터 첫 로그인까지](INSTALL.md)
-- **터미널랩 연동**은 포털 세션을 사용합니다. [SSO 구성과 권한 확인](docs/terminal-lab.md)
 - **자원 권한**은 Kubernetes RBAC로 제어합니다. [Pod 읽기 권한 예제](INSTALL.md#인증-방식과-자원-권한)
 - **확장 기능**은 해당 API와 구성요소가 설치되어야 합니다. CPU·메모리는 Metrics Server, 트래픽 관측은 Hubble, 가상머신은 KubeVirt가 필요합니다.
 
@@ -65,7 +64,6 @@ npm run demo
 
 독립 실행 시 `KI2_API`에 신뢰할 Kubernetes API 주소를 설정하고 인증 프록시에서 사용자별 토큰을 전달하세요. 제공 이미지의 독립 서버는 Node.js 없이 실행됩니다. 소스에서 실행할 때는 Linux 저장소 루트에서 `npm ci --ignore-scripts`로 xterm 파일을 준비한 후 `go run ./cmd/api` 또는 `npm start`로 Go 서버를 시작합니다. Go 1.26 기반 서버는 Helm 4.2.0 SDK를 사용합니다. 과거 화면을 확인하려면 `npm run demo`를 실행합니다.
 
-터미널랩에서는 기존 로그인 세션을 사용합니다. [SSO 연결 및 권한 검증 절차](docs/terminal-lab.md)를 확인하세요.
 
 ## 프로젝트 안내
 
@@ -84,7 +82,7 @@ auth:
   serviceAccountName: ki2-console-access
 ```
 
-지정한 ServiceAccount는 같은 네임스페이스에 준비하고 필요한 Kubernetes RBAC를 부여합니다. 이름을 생략하면 차트가 추가 권한이 없는 ServiceAccount를 생성합니다. 독립 설치의 로그인은 단일 복제본에서 동작합니다. Pod 교체 후에는 동일한 자격 증명으로 다시 로그인합니다. Secret을 교체했다면 콘솔 Deployment를 재시작해 새 해시를 읽힙니다. 터미널랩 SSO 설치에는 `auth.existingSecret`을 비워 둡니다.
+지정한 ServiceAccount는 같은 네임스페이스에 준비하고 필요한 Kubernetes RBAC를 부여합니다. 이름을 생략하면 차트가 추가 권한이 없는 ServiceAccount를 생성합니다. 독립 설치의 로그인은 단일 복제본에서 동작합니다. Pod 교체 후에는 동일한 자격 증명으로 다시 로그인합니다. Secret을 교체했다면 콘솔 Deployment를 재시작해 새 해시를 읽힙니다.
 
 ### Helm 일회용 관리자 초기 설정
 
@@ -98,7 +96,7 @@ kubectl -n <namespace> exec deployment/<release>-web -- /usr/local/bin/ki2-api s
 
 ## 독립 설치 계정 관리
 
-초기 관리자 또는 기존 Secret 계정으로 로그인한 뒤 **클러스터 운영 → 사용자 관리**에서 계정과 그룹을 등록합니다. 관리자는 콘솔 설정을 관리하며 Kubernetes 작업에는 해당 대상의 서비스 계정 권한을 사용합니다. 일반 계정의 권한은 대상 클러스터의 Kubernetes RBAC에서 결정합니다. 터미널랩 SSO의 사용자·그룹과 별개입니다.
+초기 관리자 또는 기존 Secret 계정으로 로그인한 뒤 **클러스터 운영 → 사용자 관리**에서 계정과 그룹을 등록합니다. 관리자는 콘솔 설정을 관리하며 Kubernetes 작업에는 해당 대상의 서비스 계정 권한을 사용합니다. 일반 계정의 권한은 대상 클러스터의 Kubernetes RBAC에서 결정합니다.
 
 - **클러스터 운영 → 유효 권한 · 세션**에서 현재 대상에 대한 권한 확인, 세션 종료, 인증 앱 등록을 할 수 있습니다. 관리자는 로그인 정책과 최근 감사 이력도 확인할 수 있습니다. 세션은 프로세스 메모리에 저장되므로 PostgreSQL을 선택해도 현재 차트는 단일 복제본입니다.
 - TOTP 등록 시 시간 기반 SHA-1, 6자리, 30초를 사용합니다. 확인 직후 일회용 복구 코드를 별도로 보관하고 다음 코드로 재로그인합니다. 외부 사용자 인증 정책은 외부 공급자에서 관리합니다.

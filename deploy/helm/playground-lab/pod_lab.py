@@ -10,6 +10,7 @@ from pathlib import Path
 
 import session as lab
 import sandbox
+import pool_capacity
 
 IMAGE = 'docker.io/library/busybox@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662'
 NAME = 'practice'
@@ -32,7 +33,7 @@ def check_worker():
     rc=json.loads(lab.k('get','runtimeclass',sandbox.HANDLER,'-o','json'))
     if rc['handler']!=sandbox.HANDLER or rc['scheduling']['nodeSelector']!={'ki2.io/pool':'playground'}:raise PermissionError()
     nodes=json.loads(lab.k('get','nodes','-l','ki2.io/pool=playground','-o','json'))['items']
-    if len(nodes)!=1 or nodes[0]['metadata']['name']!=os.environ['KI2_VERIFY_NODE']:raise PermissionError()
+    pool_capacity.validate(nodes,pool_capacity.capacity())
     ds=json.loads(lab.k('-n','kube-system','get','ds','calico-node','-o','json'))['status']
     if not ds.get('numberReady') or ds['numberReady']!=ds['desiredNumberScheduled']:raise PermissionError()
 
@@ -154,6 +155,8 @@ class Practice:
                   terminationGracePeriodSeconds=1,restartPolicy='Never',containers=[c],
                   volumes=[dict(name='scratch',emptyDir=dict(medium='Memory',sizeLimit='12Mi'))])
         if os.getenv('KI2_RUN'):
+            if pool_capacity.capacity()>5:
+                c['resources']['requests'].update(cpu='100m',memory='96Mi')
             spec.update(nodeSelector={'ki2.io/pool':'playground'}, tolerations=[dict(
                 key='ki2.io/pool',operator='Equal',value='playground',effect='NoSchedule')])
         p=dict(apiVersion='v1',kind='Pod',metadata=dict(name=NAME,namespace=self.ns,labels=LABEL),spec=spec)
@@ -177,7 +180,7 @@ class Practice:
 
     def verify_network(self,p):
         if capo():
-            if p['spec']['nodeName']!=os.environ['KI2_VERIFY_NODE'] or not p['metadata']['annotations'].get('cni.projectcalico.org/podIP'):raise PermissionError()
+            if p['spec']['nodeName'] not in pool_capacity.allowed_workers() or not p['metadata']['annotations'].get('cni.projectcalico.org/podIP'):raise PermissionError()
             return
         ep=json.loads(lab.k('get','ciliumendpoint',NAME,'-n',self.ns,'-o','json'))
         if ep['status']['state']!='ready' or not any(

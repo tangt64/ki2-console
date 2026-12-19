@@ -14,6 +14,31 @@ lock=threading.Lock()
 failed=deque()
 users={}
 
+class RestartWindow:
+    """Only a recently closed, authenticated lab may wait for its slot."""
+    def __init__(self):
+        self.deadlines={}
+        self.lock=threading.Lock()
+
+    def adapt(self, user, path, status, data, verify):
+        now=time.monotonic()
+        with self.lock:
+            self.deadlines={k:v for k,v in self.deadlines.items() if v>now}
+            if path=='/close' and status==200:
+                self.deadlines[user]=now+60
+            elif path=='/logout' or (path=='/status' and status==200
+                                      and json.loads(data).get('state')=='ready'):
+                self.deadlines.pop(user,None)
+            deadline=self.deadlines.get(user)
+        busy=path=='/open' and status in (409,429)
+        missing=path=='/status' and status==401
+        if deadline and (busy or missing) and verify():
+            return 202,b'{"state":"cleaning"}'
+        return status,data
+
+
+restarts=RestartWindow()
+
 class Local(http.client.HTTPConnection):
     def connect(self):
         self.sock=socket.socket(socket.AF_UNIX)
@@ -80,7 +105,8 @@ class Edge(BaseHTTPRequestHandler):
             res=broker.getresponse()
             payload=res.read()
             if (ROOT/'STOP').exists():return self.error(503)
-            self.send_response(res.status)
+            status,payload=restarts.adapt(name,path,res.status,payload,lambda:self.principal()==name)
+            self.send_response(status)
             for key in ('Set-Cookie','Content-Type','Content-Security-Policy','Cache-Control','X-Content-Type-Options'):
                 if key in res.headers:self.send_header(key,res.headers[key])
             self.send_header('Content-Length',str(len(payload)))

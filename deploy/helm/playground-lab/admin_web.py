@@ -1,4 +1,5 @@
 """Playground invite administration. Only the HTTPS edge can access the database."""
+import invite_mail
 import hashlib, json, secrets, sqlite3, time, threading
 from http.cookies import SimpleCookie
 from pathlib import Path
@@ -77,13 +78,15 @@ def handle(edge,db,origin):
                 password(con,body.get('new'))
                 con.commit()
                 return reply(cookie='')
-            if op not in ('list','issue','revoke','approve','reject'):return reply(400)
+            if op not in ('list','issue','revoke','approve','reject','resend'):return reply(400)
             if op=='issue' and body.get('ttl') not in (900,3600,86400):return reply(400)
             if op!='list' and not isinstance(body.get('name'),str):return reply(400)
             from invite_admin import control
-            result=control(body)
+        result=control(body)
         return reply(data=result)
     except (ValueError,KeyError,TypeError,UnicodeError,sqlite3.IntegrityError):return reply(409)
+    except invite_mail.DeliveryError:return reply(502)
+    except invite_mail.RateLimited:return reply(429)
     except sqlite3.Error:return reply(503)
 
 if __name__=='__main__':

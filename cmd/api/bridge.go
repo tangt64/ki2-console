@@ -1,14 +1,10 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
-	"os"
-	"regexp"
 	"strings"
 	"time"
 
@@ -95,89 +91,4 @@ func (e *engine) handle(w http.ResponseWriter, r *http.Request, base rest.Config
 	reply(w, code, data)
 }
 
-var portalGroup = regexp.MustCompile("^ki2:terminal-lab:group:[a-z0-9][a-z0-9_-]{0,47}$")
-
-func validPortalGroups(groups []string) bool {
-	if len(groups) > 24 {
-		return false
-	}
-	for _, group := range groups {
-		if !portalGroup.MatchString(group) {
-			return false
-		}
-	}
-	return true
-}
-
 type accessDeadlineKey struct{}
-
-type portalRequest struct {
-	output        *helmOutput
-	Lease         *streamLease
-	AccessUntil   *int64
-	Server, Actor string
-	CA, Cert, Key []byte
-	UserID        int64
-	Groups        []string
-	Body          input
-}
-
-func (e *engine) portal(p portalRequest) (int, obj) {
-	if p.UserID < 1 || !validPortalGroups(p.Groups) || p.Actor == "" || len(p.CA) == 0 || len(p.Cert) == 0 || len(p.Key) == 0 {
-		return upstream(400)
-	}
-	cfg := &rest.Config{Host: p.Server, TLSClientConfig: rest.TLSClientConfig{CAData: p.CA, CertData: p.Cert, KeyData: p.Key}, Impersonate: rest.ImpersonationConfig{UserName: fmt.Sprintf("ki2:terminal-lab:%d", p.UserID), Groups: p.Groups}}
-	c, err := connect(cfg)
-	if err != nil {
-		return upstream(502)
-	}
-	ctx, cancel := context.WithTimeout(context.WithValue(context.Background(), sdkKey{}, cfg), 210*time.Second)
-	defer cancel()
-	if p.output != nil {
-		ctx = context.WithValue(ctx, helmOutputKey{}, p.output)
-	}
-	if p.Lease != nil {
-		lease := *p.Lease
-		lease.userID = p.UserID
-		lease.namespace = p.Body.Namespace
-		ctx = context.WithValue(ctx, leaseKey{}, &lease)
-	}
-	if p.AccessUntil != nil {
-		end := time.UnixMilli(*p.AccessUntil)
-		if !time.Now().Before(end) {
-			return upstream(403)
-		}
-		ctx = context.WithValue(ctx, accessDeadlineKey{}, end)
-	}
-	if p.Body.Action == "cluster-info" || p.Body.Action == "scale-history" {
-		return c.scaleInfo(context.WithValue(ctx, noticePrincipal{}, fmt.Sprintf("portal:%d", p.UserID)), cfg, p.Body)
-	}
-	if p.Body.Action == "notifications" {
-		return noticeAPI(context.WithValue(ctx, noticePrincipal{}, fmt.Sprintf("portal:%d", p.UserID)), cfg, p.Body.Input)
-	}
-	return e.operate(context.WithValue(ctx, noticePrincipal{}, fmt.Sprintf("portal:%d", p.UserID)), c, hash(fmt.Sprintf("%d:%s:%s", p.UserID, p.Server, p.Actor)), p.Body)
-}
-func portalOps() error {
-	engine := newEngine(os.Stderr)
-	defer engine.streams.stop()
-	scanner := bufio.NewScanner(os.Stdin)
-	scanner.Buffer(make([]byte, 65536), 2<<20)
-	enc := json.NewEncoder(os.Stdout)
-	for scanner.Scan() {
-		var p portalRequest
-		code, data := failure(400, "JSON")
-		if json.Unmarshal(scanner.Bytes(), &p) == nil {
-			if p.Body.Action == "confirm" && p.Body.HelmStream {
-				p.output = &helmOutput{emit: func(line string) { _ = enc.Encode([]any{102, obj{"log": line}}) }}
-			}
-			code, data = engine.portal(p)
-			if p.output != nil {
-				p.output.stop()
-			}
-		}
-		if err := enc.Encode([]any{code, data}); err != nil {
-			return err
-		}
-	}
-	return scanner.Err()
-}

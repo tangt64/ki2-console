@@ -43,7 +43,11 @@ def start(user,ttl,absolute=None):
                 spec=dict(podSelector=dict(matchLabels={'app':'vcluster','release':'lab'}),policyTypes=['Egress'],egress=rules))
     k('create','-n',ns,'-f','-',data=json.dumps(policy))
     args=['lab',str(base/'vc.tgz'),'-n',ns,'-f',str(base/'values.yaml')]
-    if dedicated:args.extend(['-f',str(base/'pool.yaml')])
+    if dedicated:
+        args.extend(['-f',str(base/'pool.yaml')])
+        if int(os.getenv('KI2_LAB_CAPACITY','2'))>5:
+            args.extend(['--set','controlPlane.statefulSet.resources.requests.memory=1152Mi',
+                         '--set','controlPlane.statefulSet.resources.requests.cpu=400m'])
     allowed={'Role','RoleBinding','Secret','ServiceAccount','Service','Deployment'}
     for r in yaml.safe_load_all(run('helm','template',*args,'--kube-version','1.30.14')):
         if r and (r['kind'] not in allowed or r['metadata'].get('namespace',ns)!=ns):

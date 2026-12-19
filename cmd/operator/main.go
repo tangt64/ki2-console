@@ -8,7 +8,7 @@ import (
 	"fmt"
 	app "k8s.io/api/apps/v1"
 	core "k8s.io/api/core/v1"
-	rbac "k8s.io/api/rbac/v1"
+
 	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -17,7 +17,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/validation"
 	"os"
 	"reflect"
-	"regexp"
+
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/cache"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -32,10 +32,10 @@ var podJSON []byte
 type reconciler struct {
 	client.Client
 	reader                                                         client.Reader
-	ns, image, pull, state, user, release, access                  string
+	ns, image, pull, state                                         string
 	reportClaim, reportAuthSecret, ociAuthSecret, harborAuthSecret string
-	all                                                            bool
-	integrationEnv                                                 []core.EnvVar
+
+	integrationEnv []core.EnvVar
 }
 
 func consoleIntegrationEnv() []core.EnvVar {
@@ -61,49 +61,6 @@ func cr() *unstructured.Unstructured {
 	o := &unstructured.Unstructured{}
 	o.SetGroupVersionKind(schema.GroupVersionKind{Group: "console.ki2.example", Version: "v1alpha1", Kind: "KI2Console"})
 	return o
-}
-func (r *reconciler) binding(ctx context.Context) error {
-	if r.user == "" {
-		return nil
-	}
-	if !regexp.MustCompile("^[1-9][0-9]*$").MatchString(r.user) || len(validation.IsDNS1123Label(r.access)) != 0 || r.release == "" {
-		return errors.New("invalid access config")
-	}
-	key := client.ObjectKey{Namespace: r.access, Name: "ki2-portal-reader"}
-	var x client.Object = &rbac.RoleBinding{}
-	kind := "Role"
-	if r.all {
-		name := "ki2-reader-" + r.ns + "-" + r.release
-		key = client.ObjectKey{Name: strings.TrimSuffix(name[:min(63, len(name))], "-")}
-		x = &rbac.ClusterRoleBinding{}
-		kind = "ClusterRole"
-	}
-	if err := r.reader.Get(ctx, key, x); err != nil {
-		return err
-	}
-	if x.GetUID() == "" || x.GetDeletionTimestamp() != nil || x.GetLabels()["console.ki2.example/access"] != r.release || x.GetAnnotations()["meta.helm.sh/release-name"] != r.release || x.GetAnnotations()["meta.helm.sh/release-namespace"] != r.ns {
-		return errors.New("unmanaged binding")
-	}
-	var ref rbac.RoleRef
-	var subjects *[]rbac.Subject
-	switch v := x.(type) {
-	case *rbac.RoleBinding:
-		ref = v.RoleRef
-		subjects = &v.Subjects
-	case *rbac.ClusterRoleBinding:
-		ref = v.RoleRef
-		subjects = &v.Subjects
-	}
-	if ref.Name != key.Name || ref.Kind != kind || ref.APIGroup != rbac.GroupName {
-		return errors.New("unexpected role")
-	}
-	want := rbac.Subject{APIGroup: rbac.GroupName, Kind: "User", Name: "ki2:terminal-lab:" + r.user}
-	if len(*subjects) == 1 && (*subjects)[0] == want {
-		return nil
-	}
-	before := x.DeepCopyObject().(client.Object)
-	*subjects = []rbac.Subject{want}
-	return r.Patch(ctx, x, client.MergeFromWithOptions(before, client.MergeFromWithOptimisticLock{}))
 }
 func (r *reconciler) sync(ctx context.Context, parent *unstructured.Unstructured, count int32) (int32, error) {
 	name := parent.GetName()
@@ -253,9 +210,6 @@ func (r *reconciler) Reconcile(ctx context.Context, q ctrl.Request) (ctrl.Result
 		n = 1
 	}
 	ready, err := r.sync(ctx, x, int32(n))
-	if err == nil {
-		err = r.binding(ctx)
-	}
 	phase := "Pending"
 	if err != nil {
 		phase = "Error"
@@ -281,7 +235,7 @@ func run() error {
 	if e != nil {
 		return e
 	}
-	r := &reconciler{integrationEnv: consoleIntegrationEnv(), Client: mgr.GetClient(), reader: mgr.GetAPIReader(), ns: ns, image: os.Getenv("CONSOLE_IMAGE"), reportClaim: os.Getenv("KI2_REPORT_CLAIM"), reportAuthSecret: os.Getenv("KI2_OCI_AUTH_SECRET"), harborAuthSecret: os.Getenv("KI2_HARBOR_AUTH_SECRET"), ociAuthSecret: os.Getenv("KI2_HELM_OCI_AUTH_SECRET"), pull: os.Getenv("KI2_PULL_SECRET"), state: os.Getenv("KI2_STATE_SECRET"), user: os.Getenv("KI2_BIND_USER"), release: os.Getenv("KI2_RELEASE"), access: os.Getenv("KI2_ACCESS_NAMESPACE"), all: os.Getenv("KI2_ALL_NAMESPACES") == "true"}
+	r := &reconciler{integrationEnv: consoleIntegrationEnv(), Client: mgr.GetClient(), reader: mgr.GetAPIReader(), ns: ns, image: os.Getenv("CONSOLE_IMAGE"), reportClaim: os.Getenv("KI2_REPORT_CLAIM"), reportAuthSecret: os.Getenv("KI2_OCI_AUTH_SECRET"), harborAuthSecret: os.Getenv("KI2_HARBOR_AUTH_SECRET"), ociAuthSecret: os.Getenv("KI2_HELM_OCI_AUTH_SECRET"), pull: os.Getenv("KI2_PULL_SECRET"), state: os.Getenv("KI2_STATE_SECRET")}
 	if e = ctrl.NewControllerManagedBy(mgr).For(cr()).Owns(&app.Deployment{}).Owns(&core.Service{}).Complete(r); e != nil {
 		return e
 	}

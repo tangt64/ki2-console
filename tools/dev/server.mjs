@@ -38,11 +38,11 @@ const server = http.createServer(async (req,res) => {
   }
   if(req.method !== 'GET' && req.method !== 'POST') return json(405,{})
   if(url.pathname === '/') {
-    res.writeHead(302,{Location:'/api/magnum/clusters/1/ki2/'})
+    res.writeHead(302,{Location:'/api/infrastructure/clusters/1/ki2/'})
     return res.end()
   }
-  if(url.pathname === '/api/magnum/clusters') return json(200,{clusters:clusters.map(({id,name})=>({id,name,ki2Console:true}))})
-  const match = url.pathname.match(/^\/api\/magnum\/clusters\/(\d+)\/ki2\/(.*)$/)
+  if(url.pathname === '/api/infrastructure/clusters') return json(200,{clusters:clusters.map(({id,name})=>({id,name,ki2Console:true}))})
+  const match = url.pathname.match(/^\/api\/infrastructure\/clusters\/(\d+)\/ki2\/(.*)$/)
   const cluster = clusters.find(c => c.id === Number(match?.[1]))
   if(!cluster) return json(404,{})
   const path = match[2]

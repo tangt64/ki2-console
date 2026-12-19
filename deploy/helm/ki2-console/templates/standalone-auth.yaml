@@ -1,9 +1,7 @@
 {{- if or .Values.auth.existingSecret .Values.auth.bootstrap.enabled }}
-{{- if or .Values.terminalLab.userId .Values.terminalLab.reconcileBinding }}
-{{- fail "auth.existingSecret is for standalone installation" }}
-{{- end }}
-{{- if ne (int .Values.replicas) 1 }}
-{{- fail "standalone password sessions currently require replicas: 1" }}
+{{- $ha := gt (int .Values.replicas) 1 }}
+{{- if or (lt (int .Values.replicas) 1) (and $ha (not (and .Values.auth.postgresSecret .Values.auth.existingSecret .Values.auth.totpKeySecret))) }}
+{{- fail "use replicas: 1 or configure existingSecret, postgresSecret and totpKeySecret for high availability" }}
 {{- end }}
 {{- $auth := .Values.auth }}
 {{- if and $auth.bootstrap.enabled $auth.existingSecret }}
@@ -19,7 +17,7 @@ metadata:
 ---
 {{- end }}
 {{- $claim := default (printf "%s-auth" $name | trunc 63 | trimSuffix "-") $auth.bootstrap.existingClaim }}
-{{- if not $auth.bootstrap.existingClaim }}
+{{- if and (not $ha) (not $auth.bootstrap.existingClaim) }}
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -38,8 +36,8 @@ kind: Deployment
 metadata:
   name: {{ $name }}
 spec:
-  replicas: 1
-  strategy: {type: Recreate}
+  replicas: {{ .Values.replicas }}
+  strategy: {type: {{ ternary "RollingUpdate" "Recreate" $ha }}}
   selector:
     matchLabels: {app: {{ $name }}}
   template:
@@ -59,6 +57,10 @@ spec:
       containers:
         - name: console
           image: {{ .Values.image | quote }}
+          {{- with $auth.imagePullPolicy }}
+          {{- if not (has . (list "Always" "IfNotPresent" "Never")) }}{{ fail "invalid auth.imagePullPolicy" }}{{ end }}
+          imagePullPolicy: {{ . }}
+          {{- end }}
           args: []
           ports: [{name: http, containerPort: 8080}]
           env:
@@ -81,6 +83,9 @@ spec:
             {{- if $auth.postgresSecret }}
             - {name: KI2_AUTH_POSTGRES_FILE, value: /ki2-postgressecret/url}
             {{- end }}
+            {{- if $auth.mailSecret }}
+            - {name: KI2_AUTH_MAIL_FILE, value: /ki2-mailsecret/profiles.json}
+            {{- end }}
             {{- if $auth.providersSecret }}
             - {name: KI2_AUTH_PROVIDERS_FILE, value: /ki2-providerssecret/providers.json}
             {{- end }}
@@ -93,6 +98,9 @@ spec:
           volumeMounts:
             {{- if $auth.totpKeySecret }}
             - {name: ki2-totpkeysecret, mountPath: /ki2-totpkeysecret, readOnly: true}
+            {{- end }}
+            {{- if $auth.mailSecret }}
+            - {name: ki2-mailsecret, mountPath: /ki2-mailsecret, readOnly: true}
             {{- end }}
             {{- if $auth.providersSecret }}
             - {name: ki2-providerssecret, mountPath: /ki2-providerssecret, readOnly: true}
@@ -127,6 +135,12 @@ spec:
             secretName: {{ $auth.totpKeySecret | quote }}
             defaultMode: 0440
         {{- end }}
+        {{- if $auth.mailSecret }}
+        - name: ki2-mailsecret
+          secret:
+            secretName: {{ $auth.mailSecret | quote }}
+            defaultMode: 0440
+        {{- end }}
         {{- if $auth.providersSecret }}
         - name: ki2-providerssecret
           secret:
@@ -151,7 +165,11 @@ spec:
         {{- end }}
         {{- if $auth.existingSecret }}
         - name: accounts
+          {{- if $ha }}
+          emptyDir: {}
+          {{- else }}
           persistentVolumeClaim: {claimName: {{ $claim }}}
+          {{- end }}
         {{- end }}
         - name: credentials
           {{- if $auth.bootstrap.enabled }}
