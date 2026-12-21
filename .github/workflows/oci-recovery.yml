@@ -1,0 +1,33 @@
+name: beta.5 OCI publication
+on:
+  push:
+    branches: [ai-refactor/oci-recovery-1221]
+permissions:
+  contents: read
+  packages: write
+jobs:
+  publish:
+    if: github.repository == 'tangt64/ki2-console'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: 공개 OCI 원본 및 구성 검증 후 동일 이미지 게시
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if ! command -v skopeo >/dev/null; then sudo apt-get update && sudo apt-get install -y skopeo; fi
+          cd "$RUNNER_TEMP"
+          ref=ghcr.io/tangt64/ki2-console:0.2.0-beta.5
+          id=sha256:b6454f204a7a1e2032db9c38d323d1f0f520883854a7504401439bdcd35a6c7a
+          curl -fsSL --proto '=https' https://github.com/tangt64/ki2-console/releases/download/v0.2.0-beta.5/console.oci -o console.oci
+          echo 'b7e2ebc850c0cdb7cb894bbad2b3823122d12e1f196f9a27c27f1078a9fcc9b0  console.oci' | sha256sum -c -
+          test "$(skopeo inspect --raw oci-archive:console.oci | jq -er .config.digest)" = "$id"
+          echo "$GH_TOKEN" | skopeo login --authfile "$PWD/auth.json" --username "$GITHUB_ACTOR" --password-stdin ghcr.io
+          trap 'rm -f auth.json' EXIT
+          skopeo list-tags --authfile "$PWD/auth.json" docker://ghcr.io/tangt64/ki2-console | jq -e '.Tags | index("0.2.0-beta.5")==null'
+          skopeo copy --authfile "$PWD/auth.json" oci-archive:console.oci "docker://$ref"
+          skopeo copy --src-no-creds "docker://$ref" dir:check
+          test "$(jq -er .config.digest check/manifest.json)" = "$id"
+          echo "${id#sha256:}  check/${id#sha256:}" | sha256sum -c -
+
