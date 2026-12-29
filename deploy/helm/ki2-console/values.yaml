@@ -4,6 +4,11 @@ marketMirror: "" # HTTPS base path, archives keyed by SHA-256
 replicas: 1
 auth:
   imagePullPolicy: ""
+  # Reserve CPU and memory for each standalone replica. Set limits per installation.
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
   # Additional standalone targets: cluster name -> Secret containing server, ca.crt and token.
   clusters: {}
   # Standalone only. Secret keys: url, providers.json, key (32 raw bytes).
