@@ -1301,11 +1301,14 @@ $('#syntaxEditor').onclick=()=>{
   codeEditor.focus()
  }
  button.setAttribute('aria-pressed',String(!!codeEditor))
+ editor.scrollIntoView({block:'start'})
 }
 const editedYaml=()=>codeEditor?.getValue()??yaml.value
 function edit(b,title,text) {
   $('#ssa').hidden=!goEnabled||!!b.chart||!['update','create'].includes(b.action);draft=b;$('#title').textContent=title;yaml.value=text;editor.hidden=false;if(codeEditor){codeEditor.setValue(text);codeEditor.clearHistory();codeEditor.refresh()}yaml.scrollTop=0;yaml.setSelectionRange(0,0);refreshYamlEditor()
-  editor.scrollIntoView({block:'nearest'});yaml.focus()
+  if(codeEditor)codeEditor.focus()
+  else yaml.focus({preventScroll:true})
+  editor.scrollIntoView({block:'start'})
 }
 bind('cancel',()=>{editor.hidden=true;draft=null})
 bind('ssa',()=>compare({...draft,action:'apply',yaml:editedYaml()}))
@@ -1597,12 +1600,16 @@ async function runPipeline(b){
 }
 $('#closeRunParams').onclick=()=>$('#runParams').close()
 
-async function create(){
+function creationForm(){
   const entry=extraKinds.get(kind.value)
-  if(entry?.kind==='Pipeline'&&entry.version.startsWith('tekton.dev/'))return openPipeline()
-  if(entry?.kind==='VirtualMachine'&&entry.version.startsWith('kubevirt.io/'))return openVM()
-  if(kind.value==='namespaces')return openNamespace(null)
-  if(kind.value==='all')return $('#chooseKind').showModal()
+  if(entry?.kind==='Pipeline'&&entry.version.startsWith('tekton.dev/'))return {label:'파이프라인 생성',open:()=>openPipeline()}
+  if(entry?.kind==='VirtualMachine'&&entry.version.startsWith('kubevirt.io/'))return {label:'가상머신 생성',open:()=>openVM()}
+  if(kind.value==='namespaces')return {label:'네임스페이스 생성',open:()=>openNamespace(null)}
+  if(kind.value==='all')return {label:'자원 생성',open:()=>$('#chooseKind').showModal()}
+}
+async function create(){
+  const special=creationForm()
+  if(special)return special.open()
   const g=generation,namespace=await targetNamespace()
   if(namespace===null||g!==generation)return
   if(goEnabled){
@@ -3673,11 +3680,13 @@ function ingressRulesInput(fields,initial,readonly){
    const port=input(line,'Service 포트',original.backend?.service?.port?.number??original.backend?.service?.port?.name)
    service.required=port.required=true
    line.append(addButton('경로 제거',()=>{paths.delete(line);line.remove()}))
-   group.insertBefore(line,addPathButton)
+   group.insertBefore(line,actions)
    paths.set(line,{original,path,type,service,port})
   }
-  const addPathButton=addButton('＋ 경로 추가',()=>addPath({}))
-  group.append(addPathButton,addButton('호스트 제거',()=>{rules.delete(group);group.remove()}))
+  const actions=document.createElement('div')
+  actions.className='rule-actions'
+  actions.append(addButton('＋ 경로 추가',()=>addPath({})),addButton('호스트 제거',()=>{rules.delete(group);group.remove()}))
+  group.append(actions)
   box.insertBefore(group,addHostButton)
   rules.set(group,{source,host,paths})
   for(const entry of source.http?.paths||[])addPath(entry)
@@ -3831,7 +3840,7 @@ function resourceForm(b,m,phase='',access,repository){
    eventStatus.textContent=(events.length?events.length+'건':'조회 범위에 기록된 이벤트가 없습니다.')+(data.events.partial?' · 일부 이벤트만 조회됨':'')
   }catch(error){if(current())eventStatus.textContent=error.message}
  }
- fields.replaceChildren();error.textContent=''
+ fields.replaceChildren();fields.scrollTop=0;error.textContent=''
  const inputs=[]
  function field(path,value,disabled=false){
   const label=document.createElement('label'),large=typeof value==='string'&&(value.includes('\n')||value.length>100)
@@ -4652,6 +4661,7 @@ function reset(){
   $('#resourceCreate').hidden=!goEnabled||helm||monitoring||['all','namespaces'].includes(kind.value)||(extraKinds.has(kind.value)&&!extensionFormKinds.has(extraKinds.get(kind.value).kind))
   $('#secretCreate').hidden=helm||monitoring||kind.value!==secretMetadataResource
   $('#new').hidden=helm||monitoring||kind.value===secretMetadataResource
+  $('#new').textContent=creationForm()?.label||'YAML 생성'
   for(const id of ['#resourceCreate','#new']){$(id).disabled=false;$(id).title=''}
   listController?.abort();listController=new AbortController();namespacePage=null
   $('#overview').hidden=true;$('#overview').replaceChildren()

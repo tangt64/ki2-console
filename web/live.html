@@ -24,7 +24,16 @@ details{margin:3px 0}summary svg{width:17px;height:17px;flex:none}
 #nsLabel{display:block;font-weight:600;font-size:12px;color:#636873;margin:0 6px}
 #ns{width:100%;font-weight:500;color:#24272c;background:#fafbfc;padding:9px}
 #all{width:auto;font-size:12px;color:#555b64;padding:5px 8px;min-height:26px;margin:4px 0 0 0}
-#crumb{font-size:13px;color:#656b75}h1{font-size:28px;letter-spacing:-.7px;margin:4px 0 0}#heading{margin:0 0 22px}
+#crumb{font-size:13px;color:#656b75}h1{font-size:28px;letter-spacing:-.7px;margin:4px 0 0}#heading{margin:0 0 22px;row-gap:12px}
+.resource-title{min-width:0;max-width:100%;overflow-wrap:anywhere}
+.resource-title>div{min-width:0}
+.resource-create-actions{margin-inline-start:auto;justify-content:flex-end;max-width:100%}
+.resource-create-actions:not(:has(button:not([hidden]))){display:none}
+#heading button{flex:none;min-height:38px;white-space:nowrap}
+@media(max-width:640px){
+ .resource-create-actions{flex-basis:100%}
+ #heading button{min-height:44px}
+}
 section{box-shadow:0 2px 5px #19233704;border:1px solid #dfe2e8;border-radius:12px}
 #panel{padding:0;overflow:hidden}form{padding:16px 20px;align-items:center;gap:10px}
 #search{width:min(285px,100%);background:#fafbfc}#kindLabel{display:none}
@@ -40,7 +49,7 @@ section{box-shadow:0 2px 5px #19233704;border:1px solid #dfe2e8;border-radius:12
 .space{color:#5b626e;overflow-wrap:anywhere}#blank{text-align:center;padding:60px 16px;color:#616974}#blank strong{display:block;color:#303740;font-size:17px;margin-bottom:6px}
 #charts{padding:0 20px}#items li.release{display:flex;flex-wrap:wrap}#toggle{display:none}#more{display:block;margin:14px auto}
 @media(max-width:1100px){#items li,.columns{grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) minmax(0,.8fr)}.actions{grid-column:1/-1}.columns b:last-child{display:none}}
-@media(max-width:800px){header{height:54px;padding:0 12px;gap:10px}header small{display:none}#toggle{display:block}.shell{display:block}aside{height:auto;position:static;border-bottom:1px solid #ddd;padding:12px 14px}aside:not(.open) #nav,aside:not(.open) #helm,aside:not(.open) #studio{display:none}#nsLabel{margin:0}#ns{width:calc(100% - 68px);display:inline-block;margin:0 0 0 8px;max-width:calc(100% - 95px)}main{padding:18px 14px}h1{font-size:23px;overflow-wrap:anywhere}#heading{margin-bottom:12px}form{padding:12px}#kindLabel{display:block;flex:1;min-width:0;font-size:0}#kind{margin:0}#search{width:100%;order:3}#items li{grid-template-columns:minmax(0,1fr) auto;padding:14px;gap:7px}.columns{display:none}#items strong{grid-column:1/-1}.actions{justify-content:start!important}#notice{padding:10px 14px}#all{display:inline-block}#new{margin-left:auto}}
+@media(max-width:800px){header{height:54px;padding:0 12px;gap:10px}header small{display:none}#toggle{display:block}.shell{display:block}aside{height:auto;position:static;border-bottom:1px solid #ddd;padding:12px 14px}aside:not(.open) #nav,aside:not(.open) #helm,aside:not(.open) #studio{display:none}#nsLabel{margin:0}#ns{width:calc(100% - 68px);display:inline-block;margin:0 0 0 8px;max-width:calc(100% - 95px)}main{padding:18px 14px}h1{font-size:23px;overflow-wrap:anywhere}#heading{margin-bottom:12px}form{padding:12px}#kindLabel{display:block;flex:1;min-width:0;font-size:0}#kind{margin:0}#search{width:100%;order:3}#items li{grid-template-columns:minmax(0,1fr) auto;padding:14px;gap:7px}.columns{display:none}#items strong{grid-column:1/-1}.actions{justify-content:start!important}#notice{padding:10px 14px}#all{display:inline-block}}
 
 #resources{display:flex;margin:10px 0 0;gap:10px}#resources.active{background:#ffda32}
 #scopeNote{margin:0;padding:10px 20px;background:#fff9e4;color:#775715;overflow-wrap:anywhere;font-size:13px}
@@ -165,12 +174,12 @@ header .scope-bar :is(#clusterSelect,#ns){min-height:36px;height:36px;font-size:
 #alertCount{background:#ffda35;color:#222;padding:1px 7px;border-radius:15px;margin-left:auto}
 #accountDialog{width:min(475px,94vw)}
 @media(max-width:800px){#toastStack{top:123px}}
-#resourceForm{width:min(780px,95vw)}#resourceFields fieldset{min-width:0;border:1px solid #98989860;border-radius:9px;padding:12px}#resourceFields legend{font-weight:650;padding:0 6px}#resourceFields .pairRow{display:flex;gap:8px;align-items:center;margin-bottom:9px}#resourceFields .pairRow :is(label,input,textarea){min-width:0;flex:1;width:100%;margin:0}#resourceFields .pairRow textarea{height:62px;font:inherit}#resourceFields .pairRow button{flex:none}@media(max-width:580px){#resourceFields .pairRow{display:grid;grid-template-columns:1fr}#resourceFields .pairRow button{justify-self:end}}
+#resourceForm{width:min(780px,95vw)}
 #editor .yamlSource{display:grid;grid-template-columns:4.1ch minmax(0,1fr);border:1px solid #86868666;border-radius:7px;overflow:hidden;margin:10px 0 0}
-#editor .yamlSource textarea,#editor .yamlGutter pre{font:13px/20px Consolas,monospace;margin:0;padding:8px 10px;border:0;border-radius:0}
-#editor .yamlSource textarea{width:100%;display:block;resize:vertical}
+#editor .yamlSource>textarea,#editor .yamlGutter pre{font:13px/20px Consolas,monospace;margin:0;padding:8px 10px;border:0;border-radius:0}
+#editor .yamlSource>textarea{width:100%;display:block;resize:vertical}
 #editor .yamlGutter{overflow:hidden;position:relative;background:#86868618;text-align:right}
-#editor .yamlGutter pre{position:absolute;width:100%;padding-inline:3px;white-space:pre;overflow:visible;background:none;color:inherit}
+#editor .yamlGutter pre{position:absolute;width:100%;padding-inline:2px 5px;white-space:pre;overflow:visible;background:none;color:inherit}
 .yamlPosition{margin:4px 0 10px;font-size:12px;text-align:right}
 #editor .yamlSource.highlighted{display:block}#editor .highlighted .yamlGutter,#editor:has(.highlighted) #yamlPosition{display:none}
 #editor .CodeMirror{height:300px;font:13px/20px Consolas,monospace;background:#fff;color:#222}
@@ -720,7 +729,7 @@ body.dark #quickTour{background:#312d20;color:#fff7d4}
 #quickTour p{line-height:1.65;max-width:72ch}
 @media(min-width:801px){
 #resourceForm[open]{margin:0 0 0 auto;inset:0;width:min(720px,85vw);height:100dvh;max-height:100dvh;box-sizing:border-box;border-radius:14px 0 0 14px;overflow:auto}
-#resourceForm>.row:first-child{position:sticky;top:0;background:inherit;z-index:2;padding-block:8px}
+
 }
 body.dark #blank,body.dark #items .space,body.dark #searchHelp{color:#c6ceda}
 </style><style>
@@ -738,12 +747,67 @@ body header .scope-bar #clusterSelect{overflow:hidden;text-overflow:ellipsis;whi
 #items li .replicaStepper button{min-height:36px}
 }
 </style><style>
-#resourceFields{grid-template-columns:minmax(0,1fr)}
+#resourceForm[open]{display:flex;flex-direction:column;gap:12px;overflow-wrap:anywhere}
+#resourceForm>.row:first-child{flex-wrap:nowrap;padding:0}
+#resourceTitle,#resourceInfo,#resourceError{min-width:0;margin:0}
+#resourceClose,#editor .editor-tools{flex:none}
+#resourceError:empty{display:none}
+#resourceInputs{display:flex;flex-direction:column;flex-wrap:nowrap;align-items:stretch;min-height:0;padding:0}
+#resourceFields{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;min-height:100px;overflow:auto;padding:6px;overscroll-behavior:contain}
+#resourceFields fieldset{margin:0;min-width:0;border:1px solid #98989860;border-radius:9px;padding:12px}
+#resourceFields legend{font-weight:650;padding:0 6px;max-width:100%}
+#resourceFields fieldset>fieldset,#resourceFields label+.pairRow{margin-block:10px}
+#resourceFields .rule-actions{display:flex;flex-wrap:wrap;gap:8px}
+#resourceFields .rule-actions button{flex:1 0 auto}
+#resourceFields label{display:block}
+#resourceFields fieldset>label+label{margin-top:10px}
+#resourceFields :is(input:not([type=checkbox]),select){width:100%}
+#resourceFields textarea{min-height:62px;resize:vertical;margin:6px 0 0}
+#resourceFields .pairRow{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:10px}
+#resourceFields .pairRow>:is(label,input,textarea){flex:1 1 125px;width:100%;margin:0}
+#resourceFields .pairRow textarea{height:62px;font:inherit}
+#resourceFields .pairRow button{flex:none;margin-left:auto}
+#resourceInputs>.row,#editor .editor-actions{justify-content:flex-end;gap:8px}
+#resourceInputs>.row{border-top:1px solid #98989855;padding-top:12px}
+#targetNamespaceForm{grid-template-columns:minmax(0,1fr);padding:0}
+#targetNamespaceForm label,#targetNamespaceForm input{min-width:0}
+#editor{min-width:0;scroll-margin-top:calc(var(--notice-top,60px) + 12px)}
+#editor #title{flex:1;min-width:0;overflow-wrap:anywhere}
+#editor .yamlSource>textarea{min-width:0;overflow:auto}
+#editor .yamlSource:focus-within{outline:2px solid #3784dc;outline-offset:1px}
+#editor .yamlSource>textarea:focus-visible{outline:none}
+#editor .editor-actions{margin-top:10px}
+#editor .CodeMirror{max-width:100%}
+#diff{overflow-wrap:anywhere}
+@media(max-width:640px){
+ #resourceForm[open],#targetNamespaceDialog,#diff{padding:14px}
+ #diff .compare pre{max-height:36dvh}
+ #resourceTitle{font-size:18px}
+ #resourceFields fieldset{padding:10px}
+ #resourceInputs>.row button,#editor .editor-actions button{flex:1 0 auto}
+ :is(#resourceForm,#targetNamespaceDialog,#editor,#diff) button{min-height:44px}
+ #editor .editor-tools{gap:6px;margin-inline-start:auto}
+ #editor #title{flex-basis:155px}
+ #editor .yamlSource>textarea,#editor .CodeMirror{height:clamp(180px,43dvh,340px);min-height:150px}
+ #diff .compare{grid-template-columns:minmax(0,1fr)}
+ #diff #before{grid-row:2}
+ #diff .compare pre{margin:0 0 8px}
+}
+@media(max-width:800px),(max-height:550px){
+ body:has(#editor:not([hidden])) header{position:relative;top:auto}
+ #editor{scroll-margin-top:8px}
+}
+@media(max-height:440px){
+ #resourceForm[open]{display:block}
+ #editor .yamlSource>textarea,#editor .CodeMirror{min-height:140px;height:44dvh}
+ #resourceInfo{margin-block:10px}
+ #resourceFields{overflow:visible}
+}
 #resourceFields :is(label,input,textarea,select),#secretEntries input{min-width:0;max-width:100%;box-sizing:border-box}
 #resourceFields input[type=checkbox]{width:auto!important}
 #secretEntries .pairRow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;align-items:center;gap:8px;margin-block:10px}
 @media(max-width:580px){
-#secretEntries .pairRow,#resourceFields .pairRow{grid-template-columns:minmax(0,1fr)}
+#secretEntries .pairRow,#resourceFields .pairRow{display:grid;grid-template-columns:minmax(0,1fr)}
 #secretEntries .pairRow button{justify-self:end}
 #namespaceLabels>div{flex-wrap:wrap;gap:8px}
 #namespaceLabels input{min-width:0;max-width:100%}
@@ -877,7 +941,17 @@ body.dark #aiGrid section{background:#22272f}
 <button type="button" data-kind="services"><span aria-hidden="true">⇄</span>Services</button><span aria-hidden="true">→</span>
 <button type="button" data-kind="pods"><span aria-hidden="true">⬡</span>Pods</button>
 <button type="button" id="homeTopology">네임스페이스 연결 보기</button></div><p id="homeMapStatus" role="status"></p><div id="homeMapPaths"></div></div>
-<div class="home-events"><div><h2>최근 경고 이벤트</h2><ul id="homeEvents"></ul></div><div><h2>최근 이벤트</h2><ul id="homeRecent"></ul></div></div></section><div id="heading" class="row"><div><div id="crumb"></div><h1 id="page">Pods</h1></div><button id="guideOpen" aria-haspopup="dialog">ⓘ 자원 설명</button><button id="resourceCreate" hidden>입력 폼 생성</button><button class="primary push" id="new">＋ 생성</button><button id="secretCreate" class="primary push" hidden>Secret 생성</button></div>
+<div class="home-events"><div><h2>최근 경고 이벤트</h2><ul id="homeEvents"></ul></div><div><h2>최근 이벤트</h2><ul id="homeRecent"></ul></div></div></section><div id="heading" class="row">
+  <div class="resource-title row">
+    <div><div id="crumb"></div><h1 id="page">Pods</h1></div>
+    <button id="guideOpen" aria-haspopup="dialog">ⓘ 자원 설명</button>
+  </div>
+  <div class="resource-create-actions row" role="group" aria-label="자원 생성">
+    <button id="resourceCreate" hidden>입력 폼 생성</button>
+    <button class="primary" id="new">YAML 생성</button>
+    <button id="secretCreate" class="primary" hidden>Secret 생성</button>
+  </div>
+</div>
 <div id="guideHint" class="guideHint"></div><dialog id="discoverDialog"><div class="row"><strong>API 탐색 · CR / CRD</strong><button class="push" id="cancelDiscover">닫기</button></div>
 <p>CRD는 apiextensions.k8s.io/v1에서, 사용자 정의 자원은 해당 API 그룹에서 선택하세요.</p>
 <div class="row"><label>API 그룹과 버전<select id="apiVersion"></select></label><label>자원 종류<select id="apiKind"></select></label><button id="pickKind" class="primary push" disabled>목록 열기</button></div><p id="discoveryStatus" role="status"></p></dialog>
@@ -1066,7 +1140,7 @@ body.dark #aiGrid section{background:#22272f}
   <button class="primary" type="submit">변경 비교</button>
  </form>
 </dialog>
-<dialog id="resourceForm" aria-labelledby="resourceTitle"><div class="row"><h2 id="resourceTitle"></h2><button id="resourceClose" class="push">닫기</button></div><p id="resourceInfo"></p><details id="resourceEvents" hidden><summary>최근 이벤트</summary><p id="resourceUsage" hidden></p><p id="resourceEventStatus" role="status"></p><ul id="resourceEventList"></ul></details><form id="resourceInputs"><div id="resourceFields" style="display:grid;gap:12px;max-height:53vh;overflow:auto;overflow-wrap:anywhere;padding:6px"></div><p id="resourceError" role="alert"></p><div class="row"><button class="primary">변경 비교</button><button id="resourceYaml">YAML Studio에서 계속</button></div></form></dialog>
+<dialog id="resourceForm" aria-labelledby="resourceTitle"><div class="row"><h2 id="resourceTitle"></h2><button id="resourceClose" class="push">닫기</button></div><p id="resourceInfo"></p><details id="resourceEvents" hidden><summary>최근 이벤트</summary><p id="resourceUsage" hidden></p><p id="resourceEventStatus" role="status"></p><ul id="resourceEventList"></ul></details><form id="resourceInputs"><div id="resourceFields"></div><p id="resourceError" role="alert"></p><div class="row"><button class="primary">변경 비교</button><button id="resourceYaml">YAML Studio에서 계속</button></div></form></dialog>
 <dialog id="vmGraphical" style="width:min(96vw,1100px)" aria-labelledby="vmGraphicalTitle"><div class="row"><h2 id="vmGraphicalTitle">그래픽 콘솔</h2><button id="vmGraphicalClose" class="push">닫기</button></div><p id="vmGraphicalSubject"></p><p id="vmGraphicalStatus" role="status"></p><div id="vmDisplay" style="height:min(65vh,720px);background:#202124"></div></dialog>
 <dialog id="vmSettings" aria-labelledby="vmSettingsTitle">
  <div class="row"><h2 id="vmSettingsTitle">가상머신 관리</h2><button id="closeVmSettings" class="push">닫기</button></div>
@@ -1182,7 +1256,7 @@ body.dark #aiGrid section{background:#22272f}
 <dialog id="chooseKind"><strong>생성할 자원 종류</strong><select aria-label="생성할 자원 종류" id="createKind"></select><div class="row"><button id="dismissKind">취소</button><button class="primary push" id="startKind">YAML 작성</button></div></dialog><dialog id="trail"><div class="row"><h2>내 작업 기록</h2><button id="hideAudit" class="push">닫기</button></div><p>현재 세션의 최근 작업을 최대 100건까지 표시합니다.</p><ul id="entries"></ul></dialog>
 <div id="overview" hidden></div><section id="panel"><form id="filters"><label id="kindLabel">자원<select id="kind"></select></label><input type="search" aria-label="자원 검색" aria-describedby="searchScope" id="search" placeholder="자원 종류, 이름, 네임스페이스 검색"><small id="watchState" hidden></small><button class="push" type="submit">↻ 새로고침</button><small id="searchScope">현재 목록에서 검색</small></form>
 <p role="status" id="notice"></p><p id="scopeNote" hidden></p><div id="metrics" hidden></div><div id="charts" hidden><div class="row"><h3>Helm 카탈로그</h3><button id="componentsOpen" type="button" class="primary" aria-haspopup="dialog" disabled>필수 구성요소 설치</button><button id="helmRepositories" hidden>저장소 관리</button><button id="repositoryCatalogOpen" hidden>등록한 저장소에서 차트 찾기</button></div><input id="chartFilter" type="search" aria-label="차트 검색" placeholder="차트 이름·설명 검색"><div class="row" id="catalog"></div><h3>릴리스</h3></div><div class="columns" id="columns"><b>이름</b><b>네임스페이스</b><b>상태 / 정보</b><b>작업</b></div><div id="loadingRows" hidden aria-hidden="true"></div><ul id="items"></ul><div id="blank" hidden></div></section>
-<section id="editor" hidden><div class="row"><strong id="title"></strong><button id="syntaxEditor" type="button" aria-pressed="false">구문 강조</button><button id="cancel" class="push">닫기</button></div><div class="yamlSource"><div class="yamlGutter" aria-hidden="true"><pre id="yamlLines"></pre></div><textarea spellcheck="false" wrap="off" aria-label="YAML 편집기"></textarea></div><p id="yamlPosition" class="yamlPosition"></p><button id="ssa" hidden>서버 측 적용 비교 (SSA)</button> <button class="primary" id="preview">변경 비교</button></section>
+<section id="editor" hidden><div class="row"><strong id="title"></strong><div class="row editor-tools"><button id="syntaxEditor" type="button" aria-pressed="false">구문 강조</button><button id="cancel">닫기</button></div></div><div class="yamlSource"><div class="yamlGutter" aria-hidden="true"><pre id="yamlLines"></pre></div><textarea spellcheck="false" wrap="off" aria-label="YAML 편집기"></textarea></div><p id="yamlPosition" class="yamlPosition"></p><div class="row editor-actions"><button id="ssa" hidden>서버 측 적용 비교 (SSA)</button> <button class="primary" id="preview">변경 비교</button></div></section>
 <section id="streams" hidden><div class="row"><strong id="pod"></strong><select id="container" aria-label="컨테이너"></select><button id="recentLogs" hidden>최근 로그</button><button id="follow">실시간 로그</button><button id="shell">터미널 연결</button><button id="disconnect" class="push">종료</button></div><form id="logSearch" class="row" hidden><label>Loki 최근 로그<input name="text" type="search" maxlength="200" placeholder="검색어 없이 전체 조회"></label><button type="submit">최근 1시간 검색</button></form><p id="streamState" role="status"></p><details id="alertDelivery" hidden><summary>Alertmanager 채널 기록</summary><p>선택한 Pod와 검색 범위에서 관측된 전달 성공, 재시도, 실패 기록입니다.</p><ul></ul></details><pre id="logs" hidden></pre><div id="tty" hidden></div></section>
 <dialog id="runParams"><div class="row"><h2>파이프라인 실행 파라미터</h2><button id="closeRunParams" class="push">닫기</button></div><form id="runParamsForm"><div id="runParamsFields" style="display:grid;gap:12px"></div><p id="runParamsError" role="alert"></p><button class="primary">명세 검토</button></form></dialog>
 <dialog id="hpaDialog"><div class="row"><h2>Deployment 자동 확장</h2><button id="hpaClose" class="push">닫기</button></div><p id="hpaTarget"></p><form id="hpaForm"><label>HPA 이름<input name="name" required maxlength="63"></label><div class="vm-fields"><label>최소 복제본<input type="number" name="min" min="1" max="1000" value="1" required></label><label>최대 복제본<input type="number" name="max" min="1" max="1000" value="3" required></label><label>CPU 이용률 목표 (%)<input type="number" name="cpu" min="1" max="1000" value="70" required></label></div><p>CPU 방식은 Metrics API와 컨테이너 CPU 요청값을 사용합니다.</p><p id="hpaError" role="alert"></p><button class="primary">변경 비교</button></form></dialog>
