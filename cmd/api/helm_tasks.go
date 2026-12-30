@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"k8s.io/client-go/rest"
@@ -14,15 +15,18 @@ import (
 
 type taskGuard struct{}
 type helmTask struct {
-	ID       string
-	State    string
-	Started  int64
-	Done     int
-	Releases []string
+	ID            string
+	State         string
+	Started       int64
+	Done          int
+	Releases      []string
+	StopRequested bool
 }
 type taskCommand struct {
-	Op, ID  string
-	Tickets []string
+	Op, ID    string
+	Tickets   []string
+	Namespace string
+	Images    []string
 }
 
 func taskTables(db *sql.DB) error {
@@ -65,7 +69,7 @@ func (e *engine) taskAPI(ctx context.Context, cfg *rest.Config, actor, raw strin
 	}
 	switch cmd.Op {
 	case "list":
-		rows, err := db.QueryContext(ctx, "SELECT id,state,started,done,releases FROM helm_tasks WHERE owner=? ORDER BY started DESC LIMIT 50", owner)
+		rows, err := db.QueryContext(ctx, "SELECT id,state,started,done,releases,stop FROM helm_tasks WHERE owner=? ORDER BY started DESC LIMIT 50", owner)
 		if err != nil {
 			return upstream(503)
 		}
@@ -74,7 +78,7 @@ func (e *engine) taskAPI(ctx context.Context, cfg *rest.Config, actor, raw strin
 		for rows.Next() {
 			var t helmTask
 			var s string
-			if rows.Scan(&t.ID, &t.State, &t.Started, &t.Done, &s) != nil || json.Unmarshal([]byte(s), &t.Releases) != nil {
+			if rows.Scan(&t.ID, &t.State, &t.Started, &t.Done, &s, &t.StopRequested) != nil || json.Unmarshal([]byte(s), &t.Releases) != nil {
 				return upstream(503)
 			}
 			items = append(items, t)
@@ -110,20 +114,49 @@ func (e *engine) taskAPI(ctx context.Context, cfg *rest.Config, actor, raw strin
 			return upstream(409)
 		}
 		return 200, obj{"ok": true}
-	case "start":
-		if len(cmd.Tickets) == 0 || len(cmd.Tickets) > 24 {
+	case "start", "reports":
+		if cmd.Op == "start" && (len(cmd.Tickets) == 0 || len(cmd.Tickets) > 24) || cmd.Op == "reports" && (len(cmd.Tickets) != 0 || len(cmd.Images) == 0 || len(cmd.Images) > 10) {
 			return upstream(400)
 		}
 		plans := []change{}
 		names := []string{}
 		seen := map[string]bool{}
+		if cmd.Op == "reports" {
+			if guard, _ := ctx.Value(taskGuard{}).(func() bool); guard == nil || !guard() {
+				return upstream(403)
+			}
+			c, err := connect(cfg)
+			if err != nil {
+				return upstream(502)
+			}
+			code, data := c.imageSecurity(ctx, input{Namespace: cmd.Namespace})
+			if code != 200 {
+				return upstream(code)
+			}
+			inventory, _ := data["images"].(map[string]*imageUsage)
+			for _, key := range cmd.Images {
+				usage := inventory[key]
+				if usage == nil || usage.Digest == "" || seen[key] {
+					return failure(409, "사용 중인 이미지와 다이제스트를 다시 확인하세요.")
+				}
+				seen[key] = true
+				names = append(names, "CVE · "+cmd.Namespace+" · "+key)
+				plans = append(plans, change{method: "REPORT", request: input{Action: "imagesecurity", Input: key, Name: usage.Image, Namespace: cmd.Namespace}})
+			}
+		}
 		for _, ticket := range cmd.Tickets {
 			p, ok := e.take(actor, ticket)
 			b := p.request
-			if !ok || p.method != "HELM" || (b.Action != "install" && b.Action != "upgrade") {
-				return failure(409, "설치 승인이 만료됐거나 유효하지 않습니다. 다시 검토하세요.")
+			if !ok || !backgroundAllowed(p) {
+				return failure(409, "작업 승인이 만료됐거나 유효하지 않습니다. 다시 검토하세요.")
 			}
 			name := b.Namespace + "/" + b.Name
+			if p.method != "HELM" {
+				if guard, _ := ctx.Value(taskGuard{}).(func() bool); guard == nil || len(cmd.Tickets) != 1 {
+					return upstream(403)
+				}
+				name = b.Action + " · " + b.Resource + " · " + name
+			}
 			if seen[name] {
 				return upstream(409)
 			}
@@ -140,7 +173,7 @@ func (e *engine) taskAPI(ctx context.Context, cfg *rest.Config, actor, raw strin
 			return upstream(503)
 		}
 		if n, _ := result.RowsAffected(); n != 1 {
-			return failure(409, "이 클러스터에서 설치가 진행 중입니다. 완료 후 다시 검토하세요.")
+			return failure(409, "이 클러스터에서 작업이 진행 중입니다. 완료 후 다시 검토하세요.")
 		}
 		handedOff = true
 		worker := context.WithValue(context.Background(), sdkKey{}, rest.CopyConfig(cfg))
@@ -154,6 +187,7 @@ func (e *engine) taskAPI(ctx context.Context, cfg *rest.Config, actor, raw strin
 func (e *engine) runTask(ctx context.Context, db *sql.DB, actor, owner, id string, plans []change, guard func() bool) {
 	defer db.Close()
 	done := 0
+	incomplete := false
 	state := "failed"
 	log := func(s string) {
 		db.Exec("INSERT INTO helm_lines(task,line) VALUES(?,?)", id, time.Now().UTC().Format(time.RFC3339)+" · "+s)
@@ -162,7 +196,7 @@ func (e *engine) runTask(ctx context.Context, db *sql.DB, actor, owner, id strin
 		if recover() != nil {
 			state = "interrupted"
 		}
-		title := map[string]string{"done": "Helm 설치 완료", "failed": "Helm 적용 실패", "stopped": "Helm 후속 설치 중단", "interrupted": "Helm 릴리스 확인 필요"}[state]
+		title := map[string]string{"partial": "일부 보고서 미확인", "done": "작업 요청 완료", "failed": "작업 실패", "stopped": "후속 작업 또는 추적 중단", "interrupted": "작업 결과 확인 필요"}[state]
 		log(fmt.Sprintf("%s · %d/%d", title, done, len(plans)))
 		db.Exec("UPDATE helm_tasks SET state=?,done=? WHERE id=? AND state='running'", state, done, id)
 		noticeQuery(context.Background(), owner, noticeOp{Op: "add", Item: noticeData{ID: id, Title: title, Scope: "클러스터 / " + plans[0].request.Namespace + " / " + plans[0].request.Name, Type: map[bool]string{true: "성공", false: "경고"}[state == "done"], Count: 1, Success: state == "done"}})
@@ -201,6 +235,63 @@ func (e *engine) runTask(ctx context.Context, db *sql.DB, actor, owner, id strin
 		code := func() int {
 			step, end := context.WithTimeout(ctx, 210*time.Second)
 			defer end()
+			if p.method == "REPORT" {
+				c, err := connect(cfg)
+				if err != nil {
+					return 502
+				}
+				code, data := c.imageSecurity(step, b)
+				if code != 200 {
+					return code
+				}
+				if guard == nil || !guard() {
+					return 403
+				}
+				rows, ok := data["items"].([]obj)
+				if !ok {
+					incomplete = true
+					log("CVE 보고서 미확인 · 저장소 연결과 검사 상태를 확인하세요.")
+					return 200
+				}
+				serious := 0
+				for _, item := range rows {
+					level := strings.ToUpper(str(item, "severity", ""))
+					if level == "HIGH" || level == "CRITICAL" {
+						serious++
+					}
+				}
+				log(fmt.Sprintf("기존 보고서 조회 · 취약점 %d건 · High/Critical %d건", len(rows), serious))
+				return 200
+			}
+			if p.method != "HELM" {
+				if guard == nil || !guard() || !time.Now().Before(p.expires) {
+					return 409
+				}
+				c, err := connect(cfg)
+				if err != nil {
+					return 502
+				}
+				// Reuse synchronous confirmation so UID, resource version, RBAC and audit checks stay identical.
+				ticket := e.save(p)
+				if ticket == "" {
+					return 429
+				}
+				var applied obj
+				code, _ := e.operate(context.WithValue(step, taskResultKey{}, &applied), c, actor, input{Action: "confirm", Ticket: ticket})
+				if code == 200 {
+					log("API 반영 완료 · 상태 확인 중")
+					outcome := watchResource(step, c, p, applied, guard, func() (bool, error) {
+						var requested bool
+						err := db.QueryRowContext(step, "SELECT stop FROM helm_tasks WHERE id=? AND state='running'", id).Scan(&requested)
+						return requested, err
+					}, log)
+					if outcome != "done" {
+						state = outcome
+						return 0
+					}
+				}
+				return code
+			}
 			if code, _ := marketReview(step, cfg, b); code != 200 {
 				return code
 			}
@@ -209,13 +300,16 @@ func (e *engine) runTask(ctx context.Context, db *sql.DB, actor, owner, id strin
 			code, _ := e.helm(context.WithValue(step, helmOutputKey{}, sink), actor, b, &p)
 			return code
 		}()
-		if e.record(actor, b, "apply", code) != nil {
+		if code == 0 {
+			return
+		}
+		if p.method == "HELM" && e.record(actor, b, "apply", code) != nil {
 			log("감사 기록 실패 · 릴리스를 확인하세요.")
 			state = "interrupted"
 			return
 		}
 		if code != 200 {
-			log(fmt.Sprintf("HTTP %d · 릴리스 상태와 권한을 확인한 후 다시 검토하세요.", code))
+			log(fmt.Sprintf("HTTP %d · 대상 상태와 권한을 확인한 후 다시 검토하세요.", code))
 			return
 		}
 		done++
@@ -226,4 +320,29 @@ func (e *engine) runTask(ctx context.Context, db *sql.DB, actor, owner, id strin
 		}
 	}
 	state = "done"
+	if incomplete {
+		state = "partial"
+	}
+}
+
+func backgroundAllowed(p change) bool {
+	b := p.request
+	if p.method == "HELM" {
+		return b.Action == "install" || b.Action == "upgrade"
+	}
+	if p.method != "POST" && p.method != "PUT" && p.method != "PATCH" {
+		return false
+	}
+	switch b.Action {
+	case "create", "update", "scale", "apply", "restart", "rollback":
+	default:
+		return false
+	}
+	if b.Resource == "jobs" && b.Action == "create" && p.method == "POST" {
+		return true
+	}
+	if b.Resource == "persistentvolumeclaims" || canRestore(p.resource) {
+		return true
+	}
+	return strings.HasPrefix(p.resource.Version, "kubevirt.io/") || strings.HasPrefix(p.resource.Version, "snapshot.kubevirt.io/") || strings.HasPrefix(p.resource.Version, "backup.kubevirt.io/") || strings.HasPrefix(p.resource.Version, "velero.io/")
 }

@@ -2,12 +2,18 @@
 <title>초대 관리 · KI² Console beta.5</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f4f5f7;color:#202520;font:15px/1.55 system-ui,sans-serif;word-break:keep-all}header{background:#20221e;color:white;padding:15px 5%;display:flex;gap:12px;align-items:center}header b{background:#ffdb43;color:#222;border-radius:9px;padding:5px 9px;font-size:19px}a{color:#ffdb43;margin-left:auto}main{max-width:1050px;margin:auto;padding:30px 16px}h1,h2{margin:0 0 12px;letter-spacing:-.04em}h2{font-size:19px}p,small{color:#58625d}section,dialog{background:white;padding:24px;border-radius:16px;border:1px solid #dde2de;margin-bottom:18px}dialog{margin:auto;width:min(420px,95vw)}dialog::backdrop{background:#12171388}#login{max-width:410px;margin:8vh auto}input,select,button{border:1px solid #ced4cf;padding:10px 12px;border-radius:9px;font:inherit;background:white;color:inherit;max-width:100%}button{cursor:pointer;font-weight:650}button:hover{border-color:#665a19}button:disabled{opacity:.55;cursor:wait}.primary{background:#ffdc43;border-color:#ffdc43}.danger{color:#ad2525}label{display:grid;gap:5px;font-size:14px;font-weight:600}#login label,dialog label{margin:15px 0}#login button{width:100%}.row,.record{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.row h1,.row h2,.record strong{margin-right:auto;margin-bottom:0}.row{margin-bottom:14px}#issue{align-items:end}#issue label:first-child{flex:1;min-width:170px}.record{padding:15px 0;border-top:1px solid #ecefec}.record span{border-radius:6px;padding:4px 9px;background:#eef3ed}.record span.pending{background:#fff0b2}.record small{min-width:165px}.record button{font-size:14px;padding:6px 12px}#msg:not(:empty){padding:12px 16px;background:#fff2bd;margin:12px 0;border-radius:10px}#code{width:100%;margin:12px 0;font-family:monospace}#codebox{background:#f2f5f2;padding:15px;border-radius:12px}#msg{position:sticky;top:10px;z-index:2}button:focus-visible,input:focus-visible{outline:3px solid #5797e4}@media(max-width:640px){section{padding:16px}.record strong{min-width:60%}.record small{width:100%}header{font-size:13px}h1{font-size:24px}#issue label,#issue button{width:100%}main{padding:16px 10px}}
+#usage{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(140px,100%),1fr));margin:14px 0}
+#usage div{padding:14px;background:#f7f8fa;border:1px solid #dde1e5;border-radius:10px}
+#usage b{display:block;font-size:24px}#hours{max-height:240px;overflow:auto;overflow-wrap:anywhere}
 </style>
 <header><b>KI²</b> Console · beta.5<a href="/">Playground로 돌아가기</a></header>
 <main><div role="status" id="msg"></div>
 <section id="login"><h1>관리자 로그인</h1><p>Playground 초대와 접근 권한을 관리합니다.</p>
 <form id="signin" method="post"><label>관리자 ID<input name="user" autocomplete="username" required></label><label>비밀번호<input type="password" name="password" autocomplete="current-password" required></label><button class="primary">로그인</button></form></section>
 <div id="panel" hidden><div class="row"><h1>초대 관리</h1><button id="change">비밀번호 변경</button><button id="logout">로그아웃</button></div>
+<section><div class="row"><h2>실습 운영 현황</h2><select aria-label="통계 기간" id="windowHours"><option value="24">최근 24시간</option><option value="168">최근 7일</option></select></div>
+<div id="usage"></div><small>현재 시간대를 포함한 시간별 집계입니다. 로그인 세션 수에는 실습 대기자도 포함됩니다.</small>
+<details><summary>신청 및 발송 이력</summary><div id="hours"></div></details></section>
 <section><div class="row"><h2 id="count">신청 및 접근 현황</h2><button id="refresh">새로고침</button></div><p>신청 번호를 본인과 대조한 뒤 승인하세요. 이메일 신청을 승인하면 15분간 유효한 코드를 발송합니다. 재발급 시 기존 코드는 즉시 폐기됩니다.</p><div id="rows"></div></section>
 <section><h2>일회용 코드 직접 발급</h2><form id="issue" class="row"><label>사용자 ID<input name="name" required pattern="[a-z0-9\-]{1,32}" maxlength="32" placeholder="예: workshop-01"></label><label>코드 유효 기간<select name="ttl"><option value="900">15분</option><option value="3600" selected>1시간</option><option value="86400">하루</option></select></label><button class="primary">코드 발급</button></form>
 <div id="codebox" hidden>한 번만 표시됩니다. 대상자에게 안전하게 전달하세요.<input id="code" readonly aria-label="발급한 코드"><button id="copy">복사</button> <button id="hide">숨기기</button></div></section>
@@ -17,7 +23,7 @@
 const $=s=>document.getElementById(s),say=t=>$('msg').textContent=t
 let timer,busy=false
 function hide(){clearTimeout(timer);$('code').value='';$('codebox').hidden=true}
-function exit(){hide();$('rows').replaceChildren();$('panel').hidden=true;$('login').hidden=false;$('pw').close();document.querySelectorAll('form').forEach(f=>f.reset())}
+function exit(){hide();$('hours').replaceChildren();$('usage').replaceChildren();$('windowHours').onchange=null;$('rows').replaceChildren();$('panel').hidden=true;$('login').hidden=false;$('pw').close();document.querySelectorAll('form').forEach(f=>f.reset())}
 async function api(action,values={}){
  const r=await fetch('/admin',{method:'POST',headers:{'Content-Type':'application/json','X-KI2-Admin':'1'},body:JSON.stringify({action,...values})})
  if(r.status===401)exit()
@@ -31,7 +37,25 @@ async function run(fn){
 }
 const labels={resend:'재발급',approve:'승인',reject:'거절',revoke:'권한 회수'}
 async function list(){
- const {rows,mail={}}=await api('list')
+ const {rows,mail={},activity}=await api('list')
+ const stats=()=>{
+  const labels={request:'신청',sent:'메일 발송',failed:'발송 실패',login:'로그인'}
+  const buckets=activity.hours.filter(([hour])=>hour>activity.hour-Number($('windowHours').value))
+  const metrics=[['유효 세션',activity.active],['승인 대기',activity.pending]]
+  $('hours').replaceChildren()
+  for(const [hour,key,count] of buckets){
+   const line=document.createElement('p')
+   line.textContent=new Date(hour*3600000).toLocaleString('ko-KR',{month:'short',day:'numeric',hour:'numeric'})+' · '+labels[key]+' '+count+'건'
+   $('hours').append(line)
+  }
+  if(!buckets.length)$('hours').textContent='선택한 기간에 기록이 없습니다.'
+  for(const [key,title] of Object.entries(labels))metrics.push([title,buckets.reduce((n,[,k,v])=>k===key?n+v:n,0)])
+  $('usage').replaceChildren(...metrics.map(([title,n])=>{
+   const cell=document.createElement('div'),value=document.createElement('b')
+   value.textContent=n;cell.append(title,value);return cell
+  }))
+ }
+ if(activity){$('windowHours').onchange=stats;stats()}
  $('panel').hidden=false;$('login').hidden=true
  $('count').textContent='신청 및 접근 현황 · '+rows.length+'건'
  $('rows').replaceChildren()

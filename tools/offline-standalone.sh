@@ -9,7 +9,14 @@ h=${HELM:-helm}
 chart=deploy/helm/ki2-console
 version=$(awk '/^version:/{print $2}' "$chart/Chart.yaml")
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+[-.a-zA-Z0-9]*$ ]]
-image=localhost/ki2-console-offline:$version
+tag=$version
+if [[ -n ${KI2_BUILD_ID:-} ]]; then
+  [[ $KI2_BUILD_ID =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,39}$ ]] || { echo 'Invalid KI2_BUILD_ID' >&2; exit 2; }
+  tag="$version-$KI2_BUILD_ID"
+fi
+[[ ${#tag} -le 128 ]] || exit 2
+image=localhost/ki2-console-offline:$tag
+if podman image exists "$image"; then echo "Existing image: $image" >&2; exit 1; fi
 mkdir "$out"
 root=$(mktemp -d)
 trap 'rm -rf -- "$root"' EXIT
@@ -29,10 +36,11 @@ if find "$root" -type l -print -quit | grep -q .; then echo "Unexpected symlink"
 chmod -R a+rX "$root"
 "$h" lint "$chart"
 "$h" package "$chart" -d "$out"
-if podman image exists "$image"; then echo "Existing image: $image" >&2; exit 1; fi
 tar -C "$root" -cf - app usr etc | podman import --change 'WORKDIR /app' --change 'ENV BIND=0.0.0.0' --change 'USER 1000:1000' --change 'CMD ["/usr/local/bin/ki2-api"]' - "$image"
 podman save --format oci-archive -o "$out/console.oci" "$image"
 printf 'image: %s\nauth:\n  imagePullPolicy: Never\n' "$image" >"$out/offline.yaml"
 "$h" template check "$out"/*.tgz -f "$out/offline.yaml" --set auth.existingSecret=admin --set auth.publicOrigin=https://check.invalid | grep -F 'imagePullPolicy: Never' >/dev/null
-cp INSTALL.md tools/account_snapshot.py "$out/"
-(cd "$out"; sha256sum console.oci *.tgz offline.yaml INSTALL.md account_snapshot.py >SHA256SUMS; sha256sum -c SHA256SUMS)
+helpers=(account_snapshot.py console_recovery.py postgres_recovery.py preflight.py helm_transition.py maintenance.py maintenance.html tls_observe.py)
+cp INSTALL.md OPERATIONS.md "$out/"
+for helper in "${helpers[@]}"; do cp "tools/$helper" "$out/"; done
+(cd "$out"; sha256sum console.oci *.tgz offline.yaml INSTALL.md OPERATIONS.md "${helpers[@]}" >SHA256SUMS; sha256sum -c SHA256SUMS)

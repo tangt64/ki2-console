@@ -26,6 +26,30 @@ def check(con,body):
     return (row and isinstance(pwd,str) and len(pwd)<=128 and
             secrets.compare_digest(derive(pwd,row[0]),row[1]) and body.get('user')=='admin')
 
+def activity_init(c):
+    # UTC hour buckets, no addresses, account identifiers or invitation tokens.
+    c.execute("CREATE TABLE IF NOT EXISTS activity(hour INTEGER,kind TEXT,n INTEGER,PRIMARY KEY(hour,kind))")
+    events = {
+        "request": "AFTER INSERT ON requests",
+        "login": "AFTER INSERT ON auth",
+        "sent": "AFTER UPDATE OF approved ON requests WHEN NEW.approved=4 AND OLD.approved!=4",
+        "failed": "AFTER UPDATE OF approved ON requests WHEN NEW.approved=5 AND OLD.approved!=5",
+    }
+    for key, condition in events.items():
+        c.execute(f"""CREATE TRIGGER IF NOT EXISTS activity_{key} {condition} BEGIN
+            INSERT INTO activity VALUES(CAST(strftime('%s','now') AS INTEGER)/3600,'{key}',1)
+            ON CONFLICT(hour,kind) DO UPDATE SET n=n+1;
+            DELETE FROM activity WHERE hour<CAST(strftime('%s','now') AS INTEGER)/3600-167;
+        END""")
+
+def activity(c,now):
+    hour=int(now)//3600
+    c.execute('DELETE FROM activity WHERE hour<?',(hour-167,))
+    return dict(active=c.execute('SELECT count(*) FROM auth WHERE expires>?',(now,)).fetchone()[0],
+                pending=c.execute('SELECT count(*) FROM requests WHERE approved=0 AND expires>?',(now,)).fetchone()[0],
+                hours=c.execute('SELECT hour,kind,n FROM activity WHERE hour BETWEEN ? AND ? ORDER BY hour DESC',(hour-167,hour)).fetchall(),
+                hour=hour)
+
 def handle(edge,db,origin):
     def reply(status=200,data=None,cookie=None):
         edge.send_response(status)
@@ -83,6 +107,8 @@ def handle(edge,db,origin):
             if op!='list' and not isinstance(body.get('name'),str):return reply(400)
             from invite_admin import control
         result=control(body)
+        if op=='list':
+            with db() as c:result['activity']=activity(c,now)
         return reply(data=result)
     except (ValueError,KeyError,TypeError,UnicodeError,sqlite3.IntegrityError):return reply(409)
     except invite_mail.DeliveryError:return reply(502)

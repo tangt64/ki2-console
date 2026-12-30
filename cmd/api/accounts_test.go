@@ -58,6 +58,7 @@ func TestAccountLogin(t *testing.T) {
 				if e != nil {
 					t.Fatal(e)
 				}
+				t.Cleanup(h.(*standaloneServer).closeForTest)
 			}
 			start()
 			request := func(path string, values url.Values, c *http.Cookie, status int) *http.Cookie {
@@ -153,3 +154,5 @@ func TestAccountLogin(t *testing.T) {
 		})
 	}
 }
+
+func (s *standaloneServer) closeForTest() { _ = s.Close() }

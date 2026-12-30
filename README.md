@@ -20,7 +20,7 @@ This 14-second preview shows the dashboard, resource topology, dark mode, and bu
 
 The hosted **Playground v2.0** supports 10 simultaneous labs. When all slots are in use, keep the waiting page open to enter automatically. Each lab lasts up to 60 minutes. Save any manifests you want to keep before the lab ends. Lab resources are temporary.
 
-The standalone release documented here is **[v0.2.0-beta.5](docs/releases/v0.2.0-beta.5.md)**. It includes local accounts and user management. The hosted Playground has its own release cycle and access limits.
+The standalone release documented here is **[v0.2.0-beta.7](docs/releases/v0.2.0-beta.7.md)**. It includes local accounts and user management. The hosted Playground has its own release cycle and access limits.
 
 [Playground configuration](deploy/helm/playground-lab/README.md) · [Changelog](CHANGELOG.md) · [Longer walkthrough](https://tangt64.github.io/ki2-console/) · [Download the GIF](docs/images/ki2-playground.gif)
 

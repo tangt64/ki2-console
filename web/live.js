@@ -2,6 +2,37 @@
 const labRequests=document.body.dataset.playground==='full'?new AbortController():null
 const $=s=>document.querySelector(s)
 const navLabels=new Map([
+ ['적용', 'Apply'],
+ ['접속 정보', 'Connection info'],
+ ['☆\u3000내 작업 공간', '☆\u3000My workspace'],
+ ['알림 센터', 'Notifications'],
+ ['작업 센터', 'Tasks'],
+ ['보안 점검', 'Security'],
+ ['자원 토폴로지', 'Resource topology'],
+ ['노드 사용량', 'Node usage'],
+ ['Pod 사용량', 'Pod usage'],
+ ['네트워크 사용량', 'Network usage'],
+ ['스토리지 사용량', 'Storage usage'],
+ ['알림 및 이벤트', 'Alerts & events'],
+ ['CSI 스냅샷', 'CSI snapshots'],
+ ['VM 백업', 'VM backups'],
+ ['구성요소 마켓플레이스', 'Marketplace'],
+ ['레지스트리 · Zot', 'Registry · Zot'],
+ ['CI 이벤트', 'CI events'],
+ ['GitOps 소스', 'GitOps sources'],
+ ['AI 서비스 관리', 'AI services'],
+ ['클러스터 연결', 'Cluster connections'],
+ ['사용자 관리', 'Users'],
+ ['유효 권한 · 세션', 'Permissions & sessions'],
+ ['내 권한', 'My permissions'],
+ ['English · 탐색 메뉴', 'English navigation'],
+ ['보안 점검 보고서', 'Security report'],
+ ['이전 화면', 'Back'],
+ ['새로고침', 'Refresh'],
+ ['보고서 10개씩 조회', 'Review 10 reports'],
+ ['닫기', 'Close'],
+ ['내 작업 공간', 'My workspace'],
+
  ['클러스터 라이프사이클','Cluster lifecycle'],['사용 매뉴얼','User guide'],['학습 모드','Learning mode'],
  ['실행 자원 (Workloads)','Workloads'],['네트워크','Network'],['스토리지','Storage'],
  ['설정 및 Secret','Config & Secrets'],['클러스터 관리','Clusters'],['사용자 및 권한','Access'],
@@ -16,7 +47,7 @@ const navLabels=new Map([
 ])
 const translatedNodes=[]
 function prepareNavigation(){
- const selector='#sidebar summary,#sidebar button,header button,header label,#layoutDialog label,#layoutDialog button,#layoutTitle,#homeTitle,#homeDiagnosis,.home-events h2'
+ const selector='#sidebar summary,#sidebar button,header button,header label,#layoutDialog label,#layoutDialog button,#layoutTitle,#homeTitle,#homeDiagnosis,.home-events h2,#lifeTitle,#lifeBack,#securityTitle,#securityRefresh,#reviewImages,#personal h2,#personalClose,#taskPage h1,#taskPanel h2'
  for(const element of document.querySelectorAll(selector)){
   for(const node of element.childNodes){
    if(node.nodeType===Node.TEXT_NODE&&navLabels.has(node.data))translatedNodes.push([node,node.data])
@@ -24,8 +55,15 @@ function prepareNavigation(){
  }
  applyNavigation()
 }
+function englishUI(){return document.body.classList.contains('englishNav')}
+function uiText(ko,en){return englishUI()?en:ko}
+function statusEnglish(code){
+ if(!englishUI())return ''
+ return ({401:'Session expired. Sign in again.',403:'Permission denied.',404:'Resource not found. Check the selected scope.',409:'Resource changed. Refresh and review again.',429:'Request limit reached. Try again later.',502:'Cluster connection failed. Try again later.',503:'Service temporarily unavailable.',504:'Request timed out.'})[code]||''
+}
 function applyNavigation(){
- const english=document.body.classList.contains('englishNav')
+ const english=englishUI()
+ setNavCompact($('#navSize').getAttribute('aria-expanded')==='false')
  for(const [node,original] of translatedNodes)node.data=english?navLabels.get(original):original
  $('#toggle').setAttribute('aria-label',english?'Toggle menu':'메뉴 열기')
  $('#clusterSelect').setAttribute('aria-label',english?'Select cluster':'클러스터 선택')
@@ -193,6 +231,7 @@ function openAccount(){
  $('#signIn').onclick=run(async()=>{
   account.close()
   if((localMode||passwordMode)&&!sampleMode){
+   try{sessionStorage.removeItem('ki2.started')}catch{}
    const response=await fetch('/logout',{method:'POST',cache:'no-store'})
    if(!response.ok)throw Error('로그아웃 요청이 실패했습니다.')
    location.assign('/')
@@ -295,16 +334,17 @@ function renderAlerts(){
 }
 function queryScope(target,space){
  const cluster=noticeClusterName
- const range=space||(globalKinds.has(target)?'클러스터 범위':'전체 네임스페이스')
+ const range=space||(englishUI()?(globalKinds.has(target)?'Cluster-wide':'All namespaces'):(globalKinds.has(target)?'클러스터 범위':'전체 네임스페이스'))
  return {cluster,range}
 }
 function queryDenied(target,space){
  const {cluster,range}=queryScope(target,space)
+ if(englishUI())return 'Permission denied. Cluster '+cluster+' · Scope '+range
  return '조회 권한이 없습니다. 클러스터 '+cluster+' · 조회 범위 '+range
 }
 function reportError(code,target,space=ns.value.trim()){
  if(!code&&leavingCluster)return
- const title=({401:'세션이 만료됐습니다. 다시 로그인하세요.',403:'권한이 없습니다.',404:'대상을 찾을 수 없습니다. 조회 범위를 확인하세요.',502:'클러스터 연결에 실패했습니다. 잠시 후 다시 조회하세요.',409:'자원이 변경됐습니다. 다시 조회하세요.',429:'요청 한도를 확인하고 잠시 후 다시 시도하세요.',503:'서비스가 일시적으로 응답하지 않습니다.',504:'응답 시간이 초과됐습니다.'})[code]||'요청을 처리하지 못했습니다.'+(code?' (HTTP '+code+')':'')
+ const title=statusEnglish(code)||({401:'세션이 만료됐습니다. 다시 로그인하세요.',403:'권한이 없습니다.',404:'대상을 찾을 수 없습니다. 조회 범위를 확인하세요.',502:'클러스터 연결에 실패했습니다. 잠시 후 다시 조회하세요.',409:'자원이 변경됐습니다. 다시 조회하세요.',429:'요청 한도를 확인하고 잠시 후 다시 시도하세요.',503:'서비스가 일시적으로 응답하지 않습니다.',504:'응답 시간이 초과됐습니다.'})[code]||'요청을 처리하지 못했습니다.'+(code?' (HTTP '+code+')':'')
  const {cluster,range}=queryScope(target,space)
  const scope=[cluster,range,target].filter(Boolean).join(' / ')
  const key=[noticeClusterId,range,target].join('|')
@@ -338,7 +378,24 @@ document.addEventListener('pointerdown',e=>{
  if(!inbox.hidden&&!inbox.contains(e.target)&&!bell.contains(e.target))closeDrawer()
 })
 const taskPage=$('#taskPage'),taskDrawer=$('#taskDrawer'),taskPanel=$('#taskPanel')
-const taskLabels={running:'진행 중',done:'완료',failed:'실패',stopped:'중단',interrupted:'릴리스 확인 필요'}
+const taskLabels={partial:'일부 미확인',running:'진행 중',done:'완료',failed:'실패',stopped:'중단',interrupted:'작업 확인 필요'}
+const taskLabelsEn={partial:'Partially verified',running:'Running',done:'Completed',failed:'Failed',stopped:'Stopped',interrupted:'Check result'}
+function taskLabel(t){
+ if(t.State==='running'&&t.StopRequested)return uiText('중단 요청됨','Stop requested')
+ return (englishUI()?taskLabelsEn:taskLabels)[t.State]||t.State
+}
+function taskOutcome(t,single){
+ if(t.State==='running'&&t.StopRequested)return single?
+  uiText('추적 중단 요청을 받았습니다. 이미 반영된 변경은 유지됩니다.','Stop requested. Changes already applied will remain.'):
+  uiText('현재 항목이 끝나면 후속 작업을 중단합니다.','Remaining steps will stop after the current one.')
+ if(t.State==='stopped')return single?
+  uiText('추적을 중단했습니다. 이미 적용된 변경은 유지됩니다. 대상 상태를 확인하세요.','Tracking stopped. Applied changes remain. Check the resource status.'):
+  uiText('후속 작업을 중단했습니다. 완료한 항목은 유지됩니다.','Remaining steps stopped. Completed steps are retained.')
+ if(t.State==='partial')return uiText('일부 보고서를 확인하지 못했습니다. 로그에서 해당 이미지를 확인하세요.','Some reports were unavailable. Check the log for affected images.')
+ if(t.State==='failed'||t.State==='interrupted')return uiText('로그와 실제 대상 상태를 확인하세요. 다시 실행하려면 새로 검토하고 승인해야 합니다.','Check the log and current state. Review and approve again before retrying.')
+ return ''
+}
+let authPaused=false
 let lastTaskState='',selectedTask='',taskTimer,taskVersion=0,taskSignature='',taskAvailable=false
 const taskAPI=cmd=>api({action:'helmtasks',input:JSON.stringify(cmd)},undefined,{silentProbe:true})
 function hideTasks(){
@@ -346,6 +403,7 @@ function hideTasks(){
  $('#taskBell').setAttribute('aria-expanded','false')
 }
 function openTasks(full){
+ if(authPaused)return
  collapse();closeDrawer();hideTasks()
  if(full){
   exitNoticePage();noticeMain.hidden=true;taskPage.hidden=false;taskPage.append(taskPanel)
@@ -354,12 +412,17 @@ function openTasks(full){
   taskDrawer.append(taskPanel);taskDrawer.hidden=false;$('#taskBell').setAttribute('aria-expanded','true')
  }
  $('#taskFull').hidden=!taskPage.hidden
- $('#taskClose').textContent=taskPage.hidden?'닫기':'이전 화면'
+ taskPanel.querySelector('h2').textContent=uiText('작업 센터','Task center')
+ $('#taskFull').textContent=uiText('전체 이력','Full history')
+ $('#taskDetail .row strong').textContent=uiText('작업 단계','Steps')
+ $('#taskStages').nextElementSibling.textContent=uiText('작업 로그 · 최근 500줄','Log · Last 500 lines')
+ $('#taskReview').textContent=uiText('대상 다시 검토','Review target')
+ $('#taskClose').textContent=taskPage.hidden?uiText('닫기','Close'):uiText('이전 화면','Back')
  pollTasks()
 }
 $('#taskBell').onclick=()=>taskDrawer.hidden?openTasks(false):hideTasks()
 $('#tasks').onclick=$('#taskFull').onclick=()=>openTasks(true)
-$('#taskClose').onclick=()=>{hideTasks();exitNoticePage();$('#taskBell').focus()}
+$('#taskClose').onclick=()=>{if(taskPage.hidden)hideTasks();else exitNoticePage();$('#taskBell').focus()}
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!taskDrawer.hidden)hideTasks()})
 async function enqueueTasks(tickets){
  const result=await taskAPI({op:'start',tickets})
@@ -369,7 +432,7 @@ async function enqueueTasks(tickets){
  openTasks(false)
 }
 async function pollTasks(){
- if(labRequests?.signal.aborted)return
+ if(authPaused||labRequests?.signal.aborted)return
  clearTimeout(taskTimer)
  const version=++taskVersion
  let busy=false
@@ -385,11 +448,11 @@ async function pollTasks(){
   busy=active.length>0
   $('#taskBadge').hidden=!busy
   $('#taskBadge').textContent=active.length
-  $('#taskSummary').textContent=noticeClusterName+' · 진행 '+active.length+'건 · 최근 '+items.length+'건'
+  $('#taskSummary').textContent=noticeClusterName+uiText(' · 진행 '+active.length+'건 · 최근 '+items.length+'건',' · Running '+active.length+' · Recent '+items.length)
   $('#taskError').textContent=''
   if(taskPage.hidden&&taskDrawer.hidden)return
   const chosen=items.find(x=>x.ID===selectedTask)||items[0]
-  const signature=JSON.stringify([items,chosen?.ID])
+  const signature=JSON.stringify([items,chosen?.ID,englishUI()])
   if(taskSignature!==signature){
    taskSignature=signature
    const list=$('#taskRows')
@@ -399,18 +462,38 @@ async function pollTasks(){
     row.setAttribute('aria-pressed',String(t===chosen))
     row.onclick=()=>{selectedTask=t.ID;pollTasks()}
     const title=document.createElement('strong'),meta=document.createElement('small'),meter=document.createElement('progress')
-    title.textContent=t.Releases[0]+(t.Releases.length>1?' 외 '+(t.Releases.length-1)+'개':'')
-    meta.textContent=taskLabels[t.State]+' · '+t.Done+'/'+t.Releases.length+' · '+new Date(t.Started).toLocaleString('ko-KR')
+    title.textContent=t.Releases[0]+(t.Releases.length>1?uiText(' 외 '+(t.Releases.length-1)+'개',' + '+(t.Releases.length-1)):'')
+    meta.textContent=taskLabel(t)+' · '+t.Done+'/'+t.Releases.length+' · '+new Date(t.Started).toLocaleString(uiText('ko-KR','en-US'))
     meter.max=t.Releases.length;meter.value=t.Done
     row.append(title,meta,meter);list.append(row)
    }
-   if(!chosen)list.textContent='아직 등록된 Helm 작업이 없습니다.'
+   if(!chosen)list.textContent=uiText('아직 등록된 작업이 없습니다.','No tasks yet.')
    $('#taskDetail').hidden=!chosen
    if(chosen){
-    $('#taskStages').replaceChildren(...chosen.Releases.map((label,i)=>textElement('li',(i<chosen.Done?'완료':i===chosen.Done?taskLabels[chosen.State]:chosen.State==='running'?'대기':'미실행')+' · '+label)))
-    $('#taskStop').hidden=chosen.State!=='running'||chosen.Done+1>=chosen.Releases.length
-    $('#taskStop').disabled=false
-    $('#taskStop').onclick=run(async()=>{await taskAPI({op:'stop',id:chosen.ID});$('#taskStop').disabled=true})
+    $('#taskStages').replaceChildren(...chosen.Releases.map((label,i)=>textElement('li',(i<chosen.Done?(chosen.State==='partial'?uiText('조회 시도','Attempted'):taskLabel({State:'done'})):i===chosen.Done?taskLabel(chosen):chosen.State==='running'?uiText('대기','Waiting'):uiText('미실행','Not started'))+' · '+label)))
+    const resourceTask=chosen.Releases[0].split(' · ')
+    const single=resourceTask.length===3&&resourceTask[0]!=='CVE'
+    $('#taskStop').hidden=chosen.State!=='running'||(!single&&chosen.Done+1>=chosen.Releases.length)
+    $('#taskOutcome').textContent=taskOutcome(chosen,single)
+    $('#taskStop').textContent=chosen.StopRequested?uiText('중단 요청됨','Stop requested'):single?uiText('추적 중단 · 변경 유지','Stop tracking · Keep changes'):uiText('현재 항목 완료 후 중단','Stop after current step')
+    $('#taskReview').hidden=!single||chosen.State==='running'||!menus.has(resourceTask[1])
+    $('#taskReview').onclick=run(async()=>{
+     const [namespace,name]=resourceTask[2].split('/')
+     exitNoticePage()
+     await selectFoundResource(resourceTask[1],name,namespace)
+    })
+    const stop=$('#taskStop')
+    stop.disabled=!!chosen.StopRequested
+    stop.onclick=run(async()=>{
+     stop.disabled=true
+     try{await taskAPI({op:'stop',id:chosen.ID})}
+     finally{
+      if($('#taskLog').dataset.task===chosen.ID){
+       taskSignature=''
+       await pollTasks()
+      }
+     }
+    })
     if($('#taskLog').dataset.task!==chosen.ID){$('#taskLog').dataset.task=chosen.ID;$('#taskLog').textContent=''}
    }
   }
@@ -418,10 +501,10 @@ async function pollTasks(){
    const {lines}=await taskAPI({op:'logs',id:chosen.ID})
    if(version!==taskVersion)return
    const el=$('#taskLog'),tail=el.scrollHeight-el.scrollTop-el.clientHeight<32
-   const content=lines.join('\n')||'로그 수신 대기 중…'
+   const content=lines.join('\n')||(chosen.State==='running'?uiText('로그 수신 대기 중…','Waiting for logs…'):uiText('기록된 로그가 없습니다.','No logs recorded.'))
    if(el.textContent!==content){el.textContent=content;if(tail)el.scrollTop=el.scrollHeight}
   }
- }catch(err){if(version===taskVersion)$('#taskError').textContent='작업 조회 실패 · '+err.message}
+ }catch(err){if(version===taskVersion)$('#taskError').textContent=uiText('작업 조회 실패 · ','Failed to load tasks · ')+(statusEnglish(err.status)||err.message)}
  finally{if(version===taskVersion&&taskAvailable)taskTimer=setTimeout(pollTasks,busy?1300:12000)}
 }
 if(document.body.dataset.backend==='go'&&!sampleMode)pollTasks()
@@ -509,8 +592,8 @@ $('#toggle').onclick=()=>$('#toggle').setAttribute('aria-expanded',String($('#si
 function setNavCompact(compact){
  const toggle=$('#navSize')
  toggle.closest('.shell').classList.toggle('compact',compact)
- toggle.textContent=compact?'☰':'‹ 메뉴 접기'
- toggle.title=compact?'메뉴 펼치기':'메뉴 접기'
+ toggle.textContent=compact?'☰':englishUI()?'‹ Collapse menu':'‹ 메뉴 접기'
+ toggle.title=englishUI()?(compact?'Expand menu':'Collapse menu'):(compact?'메뉴 펼치기':'메뉴 접기')
  toggle.setAttribute('aria-label',toggle.title)
  toggle.setAttribute('aria-expanded',String(!compact))
 }
@@ -633,8 +716,181 @@ function replicaSteps(b,x){
   return btn
  })
 }
+const widgetNames=['노드','Pods','Services','PVC','가상머신','Pod CPU','Pod 메모리']
+function personalDefaults(){return {pins:[],recent:[],widgets:[...widgetNames],hidden:[],menus:[]}}
+let prefKey='',preferences=personalDefaults()
+function personalRef(x){
+ if(!x||!menus.has(x.resource)||['secrets','secret-metadata'].includes(x.resource)||typeof x.name!=='string'||!x.name||x.name.length>253)return null
+ if(x.namespace!=null&&typeof x.namespace!=='string')return null
+ return {resource:x.resource,name:x.name,namespace:x.namespace||''}
+}
+function savePersonal(){
+ if(prefKey)try{localStorage.setItem(prefKey,JSON.stringify(preferences))}catch{message(uiText('브라우저 설정을 저장할 수 없습니다.','Unable to save browser preferences.'),true)}
+}
+function applyPersonal(){
+ for(const card of document.querySelectorAll('#homeInventory [data-widget]')){
+  card.style.order=String(preferences.widgets.indexOf(card.dataset.widget))
+  card.hidden=preferences.hidden.includes(card.dataset.widget)
+ }
+ for(const [id,menu] of menus)menu.item.classList.toggle('pref-hidden',preferences.menus.includes(id))
+}
+let preferredKey=''
+let fleetRequest
+function configureFleet(ids){
+ const targets=[...new Set(ids.filter(id=>typeof id==='string'&&/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(id)))]
+ const panel=$('#fleetPanel'),rows=$('#fleetRows'),refresh=$('#fleetRefresh')
+ fleetRequest?.abort();rows.replaceChildren()
+ panel.hidden=targets.length<2
+ if(panel.hidden)return
+ panel.querySelector('h2').textContent=uiText('연결 클러스터','Connected clusters')
+ refresh.textContent=uiText('전체 상태 조회','Check all clusters')
+ refresh.onclick=async()=>{
+  fleetRequest?.abort()
+  const request=fleetRequest=new AbortController()
+  rows.replaceChildren()
+  const queue=targets.map(id=>{
+   const card=document.createElement('article'),info=guideEl('p',uiText('조회 대기','Queued'))
+   const link=guideEl('a',uiText('클러스터 열기','Open cluster'))
+   link.href=localClusterPath(id)
+   card.append(guideEl('strong',id),info,link);rows.append(card)
+   return {id,info}
+  })
+  async function worker(){
+   while(queue.length&&!request.signal.aborted){
+    const {id,info}=queue.shift()
+    info.textContent=uiText('조회 중…','Checking…')
+    const timer=new AbortController(),cancel=()=>timer.abort()
+    request.signal.addEventListener('abort',cancel,{once:true})
+    const timeout=setTimeout(cancel,25000)
+    try{
+     const res=await consoleRequest(localClusterPath(id)+'api/operations',{method:'POST',signal:timer.signal,cache:'no-store',redirect:'error',
+      headers:{'Content-Type':'application/json','X-KI2-Action':'1','X-KI2-Client':document.body.dataset.apiClient||'v0.2.0-beta.1'},body:JSON.stringify({action:'cluster-preflight'})})
+     if(res.status===401){if(!request.signal.aborted)pauseForLogin();return}
+     if(!res.ok){info.textContent=res.status===403?uiText('조회 권한 없음','Access denied'):'HTTP '+res.status;continue}
+     const data=await res.json()
+     if(request.signal.aborted)return
+     const count=x=>x?.status===403?uiText('권한 없음','Denied'):x?.status===200&&!x.partial&&Array.isArray(x.items)?x.items.length:'—'
+     const {score}=clusterHealth(data)
+     info.textContent='Nodes '+count(data.nodes)+' · Pods '+count(data.pods)+' · Health '+(score===null?'—':score+'%')
+    }catch{if(!request.signal.aborted)info.textContent=timer.signal.aborted?uiText('시간 초과','Timeout'):uiText('조회 실패','Failed')}
+    finally{clearTimeout(timeout);request.signal.removeEventListener('abort',cancel)}
+   }
+  }
+  await Promise.all([worker(),worker(),worker()])
+ }
+}
+function localClusterPath(id){
+ return id==='primary'?'/console/':'/console/clusters/'+encodeURIComponent(id)+'/'
+}
+function loadPersonal(username,current){
+ preferences=personalDefaults()
+ prefKey=username&&current?'ki2.prefs.1.'+JSON.stringify([username,current]):''
+ preferredKey=prefKey?'ki2.start.1.'+username:''
+ $('#personalBody').replaceChildren()
+ if($('#personal').open)$('#personal').close()
+ try{
+  const data=prefKey&&JSON.parse(localStorage.getItem(prefKey))
+  if(data&&Object.keys(preferences).every(k=>Array.isArray(data[k]))){
+   for(const key of ['pins','recent'])preferences[key]=data[key].map(personalRef).filter(Boolean).slice(0,key==='pins'?20:8)
+   preferences.widgets=[...new Set([...data.widgets.filter(x=>widgetNames.includes(x)),...widgetNames])]
+   preferences.hidden=data.hidden.filter(x=>widgetNames.includes(x))
+   preferences.menus=data.menus.filter(x=>menus.has(x))
+  }
+ }catch{}
+ applyPersonal()
+ for(const el of document.querySelectorAll('[data-star]'))el.setAttribute('aria-pressed',String(preferences.pins.some(x=>resourceKey(x)===el.dataset.star)))
+}
+const resourceKey=x=>JSON.stringify([x.resource,x.namespace||'',x.name])
+function rememberRecent(b){
+ const ref=personalRef(b)
+ if(!ref)return
+ preferences.recent=[ref,...preferences.recent.filter(x=>resourceKey(x)!==resourceKey(b))].slice(0,8)
+ savePersonal()
+}
+function starControl(b){
+ const key=resourceKey(b),star=button('☆',()=>{
+  const include=!preferences.pins.some(x=>resourceKey(x)===key)
+  if(include&&preferences.pins.length>=20)throw Error(uiText('즐겨찾기는 최대 20개까지 저장됩니다.','You can save up to 20 favorites.'))
+  preferences.pins=include?[personalRef(b),...preferences.pins]:preferences.pins.filter(x=>resourceKey(x)!==key)
+  star.setAttribute('aria-pressed',String(include));savePersonal()
+ })
+ star.dataset.star=key
+ star.setAttribute('aria-label',b.name+uiText(' 즐겨찾기',' favorite'))
+ star.setAttribute('aria-pressed',String(preferences.pins.some(x=>resourceKey(x)===key)))
+ return star
+}
+function drawPersonal(){
+ $('#personal h2').textContent=uiText('내 작업 공간','My workspace')
+ $('#personalClose').textContent=uiText('닫기','Close')
+ $('#personal p').textContent=uiText('현재 브라우저의 계정·클러스터별 설정입니다. 공용 기기에서는 이용 후 기록을 지워 주세요.','Preferences are stored in this browser by account and cluster. Clear your history on shared devices.')
+ const root=$('#personalBody');root.replaceChildren()
+ if(preferredKey&&clusterSelect.options.length>1){
+  const select=document.createElement('select'),field=guideEl('label',uiText('로그인 기본 클러스터','Default cluster at sign-in'))
+  select.add(new Option(uiText('기본 설정 사용','Use default'),''))
+  for(const option of clusterSelect.options)select.add(new Option(option.text,option.value))
+  try{select.value=localStorage.getItem(preferredKey)||''}catch{}
+  select.onchange=()=>{try{localStorage.setItem(preferredKey,select.value)}catch{select.value=''}}
+  field.append(select);root.append(field)
+ }
+ root.append(button(uiText('즐겨찾기와 최근 기록 지우기','Clear favorites and recent history'),()=>{
+  preferences.pins=[];preferences.recent=[];savePersonal()
+  for(const el of document.querySelectorAll('[data-star]'))el.setAttribute('aria-pressed','false')
+  drawPersonal()
+ }))
+ for(const [key,title] of [['pins',uiText('즐겨찾기','Favorites')],['recent',uiText('최근 사용','Recently used')]]){
+  root.append(guideEl('h3',title))
+  for(const x of preferences[key]){
+   const line=guideEl('div','');line.className='row'
+   const link=button([x.resource,x.namespace,x.name].filter(Boolean).join(' / '),()=>{
+    $('#personal').close();collapse();return selectFoundResource(x.resource,x.name,x.namespace)
+   })
+   line.append(link,button(uiText('제거','Remove'),()=>{
+    preferences[key]=preferences[key].filter(y=>resourceKey(y)!==resourceKey(x))
+    for(const el of document.querySelectorAll('[data-star]'))if(key==='pins'&&el.dataset.star===resourceKey(x))el.setAttribute('aria-pressed','false')
+    savePersonal();drawPersonal()
+   }))
+   root.append(line)
+  }
+  if(!preferences[key].length)root.append(guideEl('small',uiText('저장된 자원이 없습니다.','No saved resources.')))
+ }
+ function choice(key,id,label){
+  const field=guideEl('label',''),input=document.createElement('input')
+  input.type='checkbox';input.checked=!preferences[key].includes(id)
+  input.onchange=()=>{
+   preferences[key]=input.checked?preferences[key].filter(x=>x!==id):[...preferences[key],id]
+   savePersonal();applyPersonal()
+  }
+  field.append(input,label);return field
+ }
+ root.append(guideEl('h3',uiText('운영 개요 카드','Overview cards')))
+ preferences.widgets.forEach((name,i)=>{
+  const label=uiText(name,({'노드':'Nodes','가상머신':'Virtual machines','Pod 메모리':'Pod memory'})[name]||name)
+  const line=guideEl('div','');line.className='row';line.append(choice('hidden',name,label))
+  for(const step of [-1,1]){
+   const move=button(step<0?'↑':'↓',()=>{
+    preferences.widgets.splice(i,1);preferences.widgets.splice(i+step,0,name)
+    applyPersonal();savePersonal();drawPersonal()
+   })
+   move.disabled=!preferences.widgets[i+step];move.setAttribute('aria-label',label+(step<0?uiText(' 위로',' up'):uiText(' 아래로',' down')))
+   line.append(move)
+  }
+  root.append(line)
+ })
+ root.append(guideEl('h3',uiText('자원 메뉴 표시','Visible resource menus')))
+ const group=guideEl('div','');group.className='pref-menu'
+ for(const [id,{item}] of menus)group.append(choice('menus',id,item.textContent))
+ root.append(group)
+}
+$('#personalOpen').onclick=()=>{drawPersonal();$('#personal').showModal()}
+$('#personalClose').onclick=()=>$('#personal').close()
+
 function resourceRow(x,b,actions){
+
  const li=document.createElement('li'),title=document.createElement('strong'),space=document.createElement('span'),phase=document.createElement('span'),buttons=document.createElement('div')
+ if(personalRef(b)){
+  li.addEventListener('click',ev=>{if(ev.target.closest('button:not([data-star])'))rememberRecent({...b})},true)
+  actions.unshift(starControl({...b}))
+ }
  title.textContent=x.name;space.textContent=b.namespace||'—';space.className='space'
  phase.textContent=b.resource==='nodes'?[x.phase,x.role==='control-plane'?'컨트롤 플레인':x.role==='worker'?'컴퓨트':null,x.internalIP].filter(Boolean).join(' · '):x.phase
  if(x.revision){
@@ -1097,7 +1353,6 @@ async function followResource(resource,space,global,data,g){
  }
 }
 const resumeKey='ki2.resume:'+location.pathname
-let authPaused=false
 function consoleRequest(url,options){
  if(!labRequests)return fetch(url,options)
  const session=labRequests.signal
@@ -1105,13 +1360,37 @@ function consoleRequest(url,options){
  const signal=options.signal&&AbortSignal.any?AbortSignal.any([session,options.signal]):session
  return fetch(url,{...options,signal})
 }
+function clearSessionHistory(){
+ fleetRequest?.abort()
+ $('#fleetPanel').hidden=true
+ $('#fleetRows').replaceChildren()
+ $('#fleetRefresh').onclick=null
+ taskVersion++
+ clearTimeout(taskTimer)
+ taskAvailable=false
+ selectedTask=taskSignature=lastTaskState=''
+ hideTasks()
+ if(!taskPage.hidden){taskPage.hidden=true;noticeMain.hidden=false;syncNavigation()}
+ $('#taskBadge').hidden=$('#taskDetail').hidden=true
+ $('#taskBell').hidden=$('#tasks').hidden=$('#marketBackgroundLabel').hidden=true
+ for(const id of ['taskRows','taskLog','taskStages','taskOutcome','taskSummary','taskError','entries','journalRows','journalName'])$('#'+id).replaceChildren()
+ delete $('#taskLog').dataset.task
+ $('#auditFilter').value=''
+ $('#auditCount').textContent=''
+ for(const id of ['auditNamespace','auditStatus']){
+  const el=$('#'+id);el.replaceChildren();el.onchange=null
+ }
+ for(const id of ['auditFilter','auditCSV','auditJSON','taskStop','taskReview']){
+  const el=$('#'+id)
+  el.onclick=el.oninput=null
+ }
+ for(const id of ['trail','specJournal'])$('#'+id).close()
+}
 function stopLabRefresh(){
  if(!labRequests||labRequests.signal.aborted)return
  authPaused=true
  generation++
- taskVersion++
- taskAvailable=false
- clearTimeout(taskTimer)
+ clearSessionHistory()
  clearTimeout(pollTimer)
  clearTimeout(topologyFlowTimer)
  listController?.abort()
@@ -1137,6 +1416,8 @@ function resumeView(){
 function pauseForLogin(){
  if(authPaused)return
  authPaused=true
+ generation++
+ clearSessionHistory()
  const bar=$('#sessionResume')
  bar.hidden=false
  bar.querySelector('button').onclick=reconnectConsole
@@ -1146,7 +1427,7 @@ async function api(body,signal,{inlineForbidden=false,silentProbe=false}={}) {
   const data=await response.json().catch(()=>({}))
   if(response.status===401&&!signal?.aborted)pauseForLogin()
   if(!silentProbe&&!response.ok&&response.status!==404&&!(response.status===403&&(body.action==='watch'||inlineForbidden))&&!signal?.aborted)reportError(response.status,body.resource||body.action,body.namespace)
-  if(!response.ok)throw Object.assign(Error(response.status===403&&body.action==='list'?queryDenied(body.resource,body.namespace):(data.error||data.message||({401:'로그인이 필요합니다.',403:'이 작업을 수행할 권한이 없습니다.',404:'요청한 대상이 없습니다.',502:'클러스터 연결에 실패했습니다.',504:'응답 대기 시간이 초과됐습니다.'})[response.status]||'요청 실패 · '+response.status)),{status:response.status})
+  if(!response.ok)throw Object.assign(Error(response.status===403&&body.action==='list'?queryDenied(body.resource,body.namespace):(data.error||data.message||statusEnglish(response.status)||({401:'로그인이 필요합니다.',403:'이 작업을 수행할 권한이 없습니다.',404:'요청한 대상이 없습니다.',502:'클러스터 연결에 실패했습니다.',504:'응답 대기 시간이 초과됐습니다.'})[response.status]||'요청 실패 · '+response.status)),{status:response.status})
   return data
 }
 function scope(name){return {resource:kind.value,namespace:ns.disabled?undefined:ns.value.trim(),name}}
@@ -1162,47 +1443,133 @@ function highlight(el,text,other,fallback){
     counts.set(line,left-1)
   }
 }
+const journalKinds=new Set(['deployments','statefulsets','daemonsets','replicasets','cronjobs','services','ingresses','networkpolicies'])
+$('#journalClose').onclick=()=>$('#specJournal').close()
+let journalRequest=0
+async function openJournal(b,g){
+ if(authPaused)return
+ const request=++journalRequest
+ const modal=$('#specJournal'),rows=$('#journalRows')
+ const result=await api({...b,action:'read',id:'spec-history'})
+ if(g!==generation||request!==journalRequest||modal.open)return
+ modal.querySelector('h2').textContent=uiText('변경 이력','Change history')
+ $('#journalClose').textContent=uiText('닫기','Close')
+ $('#journalName').nextElementSibling.textContent=uiText('내 작업의 변경 전 spec을 현재 설정과 비교합니다. 복원 전 차이를 확인하세요. 이 API 프로세스에서 최근 24시간, 전체 최대 100건까지 보관됩니다.','Compare the previous spec from your change with the current configuration before restoring. This API process retains up to 100 changes in total for 24 hours.')
+ $('#journalName').textContent=[b.namespace,b.resource,b.name].join(' / ')
+ const feedback=guideEl('p','')
+ feedback.setAttribute('role','status')
+ rows.replaceChildren(feedback)
+ const active=()=>g===generation&&request===journalRequest&&modal.open
+ for(const entry of result.items||[]){
+  const review=button(uiText('복원 비교','Compare for restore'),async()=>{
+   const controls=rows.querySelectorAll('button')
+   controls.forEach(control=>control.disabled=true)
+   feedback.textContent=uiText('현재 설정과 비교하는 중…','Comparing with current configuration…')
+   try{
+    const d=await api({...b,action:'read',id:'spec-history',input:entry.id})
+    if(!active())return
+    await compare({...b,action:'update',yaml:d.yaml},()=>{
+     if(!active())return false
+     modal.close()
+     return true
+    })
+   }catch(error){
+    if(!active())return
+    feedback.textContent=error.status===403?queryDenied(b.resource,b.namespace):statusEnglish(error.status)||error.message
+   }finally{
+    controls.forEach(control=>control.disabled=false)
+   }
+  })
+  const line=guideEl('p',new Date(entry.at).toLocaleString(uiText('ko-KR','en-US'))+' · '+entry.subject+'　')
+  line.append(review);rows.append(line)
+ }
+ if(!rows.querySelector("button"))feedback.textContent=uiText('현재 사용할 수 있는 변경 기록이 없습니다.','No changes available for this resource.')
+ modal.showModal()
+}
 bind('audit',async()=>{
-  const {items,partial}=await api({action:'audit'})
-  const target=$('#entries')
+ if(authPaused)return
+ const start=generation
+ const {items,partial}=await api({action:'audit'})
+ if(start!==generation||$('#trail').open)return
+ $('#trail h2').textContent=uiText('내 작업 기록','My activity')
+ $('#trail p').textContent=uiText('현재 세션의 최근 작업을 최대 100건까지 표시합니다.','Up to 100 recent actions from this session.')
+ $('#hideAudit').textContent=uiText('닫기','Close')
+ $('#auditFilter').placeholder=uiText('사용자·자원·작업 검색','Search users, resources or actions')
+ $('#auditFilter').setAttribute('aria-label',$('#auditFilter').placeholder)
+ const target=$('#entries'),filter=$('#auditFilter')
+ const selectors=[['auditNamespace','namespace',uiText('전체 네임스페이스','All namespaces')],['auditStatus','status',uiText('모든 응답','All statuses')]]
+ for(const [id,key,title] of selectors){
+  const el=$('#'+id)
+  el.setAttribute('aria-label',title)
+  const values=[...new Set(items.map(x=>String(x[key]??'')))].sort()
+  el.replaceChildren(new Option(title,''),...values.map(v=>new Option(v||uiText('미지정','Unspecified'),'='+v)))
+  el.onchange=draw
+ }
+ const columns=['time','subject','stage','action','namespace','resource','name','status']
+ let selected=[]
+ function draw(){
+  const q=filter.value.trim().toLowerCase()
   target.replaceChildren()
-  for(const item of items){
-    const li=document.createElement('li')
-    li.textContent=[new Date(item.time).toLocaleString('ko-KR'),item.stage==='preview'?'비교':item.stage==='apply'?'적용':'',item.action,item.namespace,item.resource,item.name,item.status===102?'시작':item.status].filter(Boolean).join(' · ')
-    target.append(li)
-  }
-  if(!items.length)target.textContent='이 세션에 기록된 작업이 없습니다.'
-  if(partial)target.prepend('일부 작업 기록을 가져오지 못했습니다.')
-  $('#trail').showModal()
+  selected=items.filter(x=>{
+   const line=[new Date(x.time).toLocaleString(uiText('ko-KR','en-US')),...columns.slice(1).map(k=>x[k])].join(' · ')
+   if(!line.toLowerCase().includes(q)||selectors.some(([id,key])=>{
+    const chosen=$('#'+id).value
+    return chosen&&chosen!=='='+String(x[key]??'')
+   }))return false
+   target.append(guideEl('li',line));return true
+  })
+  $('#auditCount').textContent=selected.length+' / '+items.length
+  if(!selected.length)target.textContent=uiText('일치하는 작업 기록이 없습니다.','No matching activity.')
+  if(partial)target.prepend(uiText('일부 작업 기록을 가져오지 못했습니다.','Some activity records could not be loaded.'))
+ }
+ function save(ext){
+  const cell=value=>'"'+String(value??'').replace(/^(\s*[=+@-])/,"'$1").replaceAll('"','""')+'"'
+  const content=ext==='json'?JSON.stringify(selected,null,2):'\uFEFF'+[columns.join(','),...selected.map(x=>columns.map(k=>cell(x[k])).join(','))].join('\r\n')
+  const link=document.createElement('a')
+  link.download='ki2-audit.'+ext
+  link.href=URL.createObjectURL(new Blob([content],{type:ext==='json'?'application/json':'text/csv;charset=utf-8'}))
+  link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000)
+ }
+ filter.value='';filter.oninput=draw;draw()
+ $('#auditCSV').onclick=()=>save('csv')
+ $('#auditJSON').onclick=()=>save('json')
+ $('#trail').showModal()
 })
 bind('hideAudit',()=>$('#trail').close())
-async function compare(b){
+async function compare(b,beforeReview){
   const g=generation
   if(dlg.open)return
-  message('변경 사항 검증 중…')
+  if(!beforeReview)message(uiText('변경 사항 검증 중…','Validating changes…'))
   const result=await api(b)
-  if(g!==generation||dlg.open)return
+  if(g!==generation||dlg.open||(beforeReview&&!beforeReview()))return
   ticket=result.ticket
+  dlg.querySelector('h2').textContent=uiText('변경 사항 확인','Review changes')
+  const [beforeTitle,afterTitle]=dlg.querySelectorAll('.compare strong')
+  beforeTitle.textContent=uiText('현재','Current')
+  afterTitle.textContent=uiText('변경 후','Proposed')
+  $('#helmBackgroundLabel span').textContent=uiText('백그라운드 실행 · 요청 처리 결과를 작업 센터에서 확인하세요','Run in the background and check the result in the task center.')
   dlg.dataset.helmAction=['install','upgrade','helmRollback','uninstall'].includes(b.action)?b.action:''
   $('#helmLog').textContent='';$('#helmMeter').hidden=true
-  $('#back').textContent='취소';$('#apply').hidden=false;$('#apply').disabled=false
+  $('#back').textContent=uiText('취소','Cancel');$('#apply').hidden=false;$('#apply').disabled=false
   secretConfirmation=['secretcreate','secretrotate'].includes(b.action)?b.yaml:undefined
-  $('#target').textContent=[b.namespace||'클러스터',b.chart||b.resource,result.name||b.name,b.action].filter(Boolean).join(' / ')
-  if(b.action==='scale')$('#target').textContent+=' · '+(b.expectedreplicas!=null?b.expectedreplicas+' → ':'')+b.replicas+'개 · 자동 확장 설정에 따라 다시 변경될 수 있습니다.'
+  $('#target').textContent=[b.namespace||uiText('클러스터','Cluster'),b.chart||b.resource,result.name||b.name,b.action].filter(Boolean).join(' / ')
+  if(b.action==='scale')$('#target').textContent+=' · '+(b.expectedreplicas!=null?b.expectedreplicas+' → ':'')+b.replicas+uiText('개 · 자동 확장 설정에 따라 다시 변경될 수 있습니다.',' replicas · Autoscaling may change this value again.')
   dlg.dataset.noticeResource=b.resource||'';dlg.dataset.noticeSpace=b.namespace||''
   $('#riskWarning').hidden=!result.scaleRisk
-  $('#riskWarning').textContent=result.scaleRisk||''
+  $('#riskWarning').textContent=uiText(result.scaleRisk,result.scaleRiskEn||result.scaleRisk)||''
   const storage=$('#storageReview')
   storage.textContent=b.action==='uninstall'?(result.storage||'데이터 유지 여부 확인 불가 · 삭제 전 PVC를 확인하세요.'):''
   storage.hidden=!storage.textContent
   storage.dataset.warning=String(/삭제 예정|삭제 위험|삭제 중|확인 불가|확인 필요|손실 위험/.test(storage.textContent))
-  highlight($('#before'),result.before,result.after,'새 자원')
-  highlight($('#after'),result.after,result.before,'삭제 예정')
-  $('#apply').textContent=['delete','uninstall','secretdelete'].includes(b.action)?'삭제 확인':'확인 후 적용'
-  $('#helmBackgroundLabel').hidden=!taskAvailable||!['install','upgrade'].includes(b.action)
+  highlight($('#before'),result.before,result.after,uiText('새 자원','New resource'))
+  highlight($('#after'),result.after,result.before,uiText('삭제 예정','Will be deleted'))
+  $('#apply').textContent=['delete','uninstall','secretdelete'].includes(b.action)?uiText('삭제 확인','Confirm deletion'):uiText('확인 후 적용','Apply changes')
+  const queueResource=passwordMode&&['create','update','apply','scale','restart','rollback'].includes(b.action)&&
+   (journalKinds.has(b.resource)||(b.resource==='jobs'&&b.action==='create')||b.resource==='persistentvolumeclaims'||/^(?:(?:snapshot|backup)\.)?kubevirt\.io\/|^velero\.io\//.test(b.resource))
+  $('#helmBackgroundLabel').hidden=!taskAvailable||!(queueResource||['install','upgrade'].includes(b.action))
   $('#helmBackground').checked=false
   dlg.showModal()
-  message('비교 결과는 2분 동안 유효합니다.')
+  message(uiText('비교 결과는 2분 동안 유효합니다.','This comparison is valid for two minutes.'))
 }
 bind('apply',async()=>{
   const current=ticket
@@ -1225,7 +1592,7 @@ bind('apply',async()=>{
   message('적용 중…')
   let g=generation
   try{
-    if(helmAction&&$('#helmBackground').checked&&!$('#helmBackgroundLabel').hidden){
+    if($('#helmBackground').checked&&!$('#helmBackgroundLabel').hidden){
      await enqueueTasks([current]);editor.hidden=true;message('작업 센터에 등록했습니다.');return
     }
     if(helmAction)await confirmHelm(current,log)
@@ -2204,7 +2571,7 @@ function showHomeBoard(space,g,pods){
   const card=button(title,go,'measure')
   const value=document.createElement('strong'),detail=document.createElement('small')
   value.textContent='조회 중…'
-  card.append(value,detail);grid.append(card)
+  card.dataset.widget=title;card.append(value,detail);grid.append(card);applyPersonal()
   return (text,description='')=>{
    if(g!==generation)return
    value.textContent=text;detail.textContent=description
@@ -3236,6 +3603,23 @@ function restorableBackupVolume(backup,item){
  if(backup.sourceKind==='VirtualMachineBackupTracker')return Array.isArray(backup.restoreChains?.[item.name])&&backup.restoreChains[item.name].length>0
  return item.type==='Full'
 }
+function backupRestoreManifest(b,backup,name,target,volume,image){
+  const chain=backup.sourceKind==='VirtualMachineBackupTracker'?backup.restoreChains?.[volume]:null
+  const paths=chain?{BACKUP_CHAIN:chain.join('\n')}:{BACKUP_VM:backup.source,BACKUP_CHECKPOINT:backup.checkpoint,BACKUP_NAME:b.name,BACKUP_VOLUME:volume}
+  const env=Object.entries(paths)
+   .map(([name,value])=>({name,value}))
+  const labels={'ki2console.io/workload':'vm-backup-restore','ki2console.io/backup-uid':backup.uid||''}
+  const annotations=chain?{'ki2console.io/restore-backup-resource':b.resource,'ki2console.io/restore-backup-name':b.name,'ki2console.io/restore-backup-volume':volume}:undefined
+  const manifest={apiVersion:'batch/v1',kind:'Job',metadata:{name,namespace:b.namespace,labels,annotations},
+   spec:{backoffLimit:0,activeDeadlineSeconds:7200,template:{spec:{restartPolicy:'Never',automountServiceAccountToken:false,
+    securityContext:{runAsNonRoot:true,runAsUser:107,runAsGroup:107,fsGroup:107,seccompProfile:{type:'RuntimeDefault'}},
+    containers:[{name:'restore',image,command:['/bin/sh','-c',backupRestoreScript],env,terminationMessagePolicy:'FallbackToLogsOnError',
+     securityContext:{allowPrivilegeEscalation:false,readOnlyRootFilesystem:true,capabilities:{drop:['ALL']}},
+     volumeMounts:[{name:'backup',mountPath:'/backup',readOnly:true},{name:'restored',mountPath:'/restored'},{name:'scratch',mountPath:'/scratch'}]}],
+    volumes:[{name:'backup',persistentVolumeClaim:{claimName:backup.pvc,readOnly:true}},{name:'restored',persistentVolumeClaim:{claimName:target}},{name:'scratch',emptyDir:{}}],
+   }}}}
+  return manifest
+}
 function restoreBackup(b,g,backup){
  const dialog=$('#backupRestore'),form=$('#backupRestoreForm'),error=$('#backupRestoreError')
  const volumes=backup.volumes.filter(item=>restorableBackupVolume(backup,item))
@@ -3256,20 +3640,7 @@ function restoreBackup(b,g,backup){
    error.textContent='백업과 서로 다른 대상 PVC 및 복원 작업 설정을 확인하세요.'
    return
   }
-  const chain=backup.sourceKind==='VirtualMachineBackupTracker'?backup.restoreChains?.[volume]:null
-  const paths=chain?{BACKUP_CHAIN:chain.join('\n')}:{BACKUP_VM:backup.source,BACKUP_CHECKPOINT:backup.checkpoint,BACKUP_NAME:b.name,BACKUP_VOLUME:volume}
-  const env=Object.entries(paths)
-   .map(([name,value])=>({name,value}))
-  const labels={'ki2console.io/workload':'vm-backup-restore','ki2console.io/backup-uid':backup.uid||''}
-  const annotations=chain?{'ki2console.io/restore-backup-resource':b.resource,'ki2console.io/restore-backup-name':b.name,'ki2console.io/restore-backup-volume':volume}:undefined
-  const manifest={apiVersion:'batch/v1',kind:'Job',metadata:{name,namespace:b.namespace,labels,annotations},
-   spec:{backoffLimit:0,activeDeadlineSeconds:7200,template:{spec:{restartPolicy:'Never',automountServiceAccountToken:false,
-    securityContext:{runAsNonRoot:true,runAsUser:107,runAsGroup:107,fsGroup:107,seccompProfile:{type:'RuntimeDefault'}},
-    containers:[{name:'restore',image,command:['/bin/sh','-c',backupRestoreScript],env,terminationMessagePolicy:'FallbackToLogsOnError',
-     securityContext:{allowPrivilegeEscalation:false,readOnlyRootFilesystem:true,capabilities:{drop:['ALL']}},
-     volumeMounts:[{name:'backup',mountPath:'/backup',readOnly:true},{name:'restored',mountPath:'/restored'},{name:'scratch',mountPath:'/scratch'}]}],
-    volumes:[{name:'backup',persistentVolumeClaim:{claimName:backup.pvc,readOnly:true}},{name:'restored',persistentVolumeClaim:{claimName:target}},{name:'scratch',emptyDir:{}}],
-   }}}}
+  const manifest=backupRestoreManifest(b,backup,name,target,volume,image)
   dialog.close()
   try{await compare({resource:'jobs',action:'create',namespace:b.namespace,name,yaml:JSON.stringify(manifest)})}
   catch(err){if(g===generation&&!document.querySelector('dialog[open]')){error.textContent=err.message;dialog.showModal()}}
@@ -3545,7 +3916,9 @@ function vmJobButton(type,b){
     const name=volume.persistentVolumeClaim?.claimName||volume.dataVolume?.name
     if(name)sourceClaims.add(name)
    }
-   $('#vmActionNote').textContent=job.note+' 변경 블록 추적 · '+(vm.value.backupTracking||'확인되지 않음')
+   const tracking=vm.value.backupTracking
+   const hint=tracking==='Enabled'?'사용 중':tracking==='PendingRestart'?'VM 재시작 필요 · 실행 중인 작업을 확인한 뒤 재시작하세요.':tracking==='Initializing'?'초기화 중 · 활성화 후 다시 확인하세요.':'사용 여부 미확인 · KubeVirt의 VM 또는 네임스페이스 CBT 선택 조건을 확인하세요.'
+   $('#vmActionNote').textContent=job.note+' 변경 블록 추적(CBT) · '+hint
    if(claims.status==='fulfilled'){
     for(const claim of claims.value.items){
      if(!sourceClaims.has(claim.name))$('#vmBackupClaims').append(new Option(claim.name))
@@ -4440,6 +4813,7 @@ function renderPage(resource,space,global,data,g){
      resourceRow(x,b,[button('메타데이터',()=>showSecretMetadata(b,g)),button('값 교체',()=>secretForm(b)),button('삭제',()=>compare({...b,resource:'v1/secrets',action:'secretdelete'}),'danger')]);continue
     }
     const actions=resource==='namespaces'?[button('네임스페이스 관리',()=>manageNamespace(b,g))]:[button('YAML 수정',async()=>{const d=await api({...b,action:'read'});if(g===generation)edit({...b,action:'update'},'YAML Studio · '+[b.namespace,x.name].filter(Boolean).join(' / '),d.yaml)})]
+    if(goEnabled&&journalKinds.has(resource))actions.push(button(uiText('변경 이력','Change history'),()=>openJournal(b,g)))
     if(goEnabled&&resource!=='namespaces'&&(!extraKinds.has(resource)||extensionFormKinds.has(extraKinds.get(resource).kind)))actions.unshift(button('상세 · 편집',async()=>{
      const result=await api({...b,action:'read',id:'form'})
      if(g!==generation)return
@@ -4829,6 +5203,37 @@ $('#securitySearch').oninput=event=>{
  }
  $('#securityCount').textContent=(query?'검색 «'+query+'» · ':'')+'표시 '+count+' / '+securityResults.childElementCount+'개'
 }
+function renderPackageRisk(list,packages,items){
+ const risks=new Map()
+ for(const item of items||[]){
+  if(!item?.package||!item.version||!item.id)continue
+  const key=JSON.stringify([item.package,item.version])
+  if(!risks.has(key))risks.set(key,new Set())
+  risks.get(key).add(item.id)
+ }
+ let unknown=0,review=0,affected=0
+ const rows=packages.map(pkg=>{
+  const license=[pkg?.licenseConcluded,pkg?.licenseDeclared].find(x=>typeof x==='string'&&x.trim()&&!['NONE','NOASSERTION'].includes(x.trim()))
+  const check=/\b(?:A?GPL|LGPL|SSPL)-/i.test(license||'')
+  const ids=risks.get(JSON.stringify([pkg?.name,pkg?.versionInfo]))
+  if(!license)unknown++
+  if(check)review++
+  if(ids)affected++
+  return {text:[pkg?.name||'이름 미상',pkg?.versionInfo,license||'미확인',check?'정책 검토':'',ids?[...ids].join(', '):''].filter(Boolean).join(' · '),priority:ids?3:check?2:!license?1:0}
+ }).sort((a,b)=>b.priority-a.priority)
+ securityLine(list,'summary','패키지 '+rows.length+'개 · 라이선스 미확인 '+unknown+' · 정책 검토 '+review+' · '+(Array.isArray(items)?'취약점 이름·버전 일치 '+affected:'취약점 보고서 없음'))
+ let offset=0
+ function more(){
+  for(const row of rows.slice(offset,offset+50))securityLine(list,'p',row.text)
+  offset+=50
+  if(offset<rows.length){
+   const button=securityLine(list,'button','더 보기 · 남은 패키지 '+(rows.length-offset))
+   button.type='button'
+   button.onclick=()=>{button.remove();more()}
+  }
+ }
+ more()
+}
 function securityLine(parent,tag,value){
  const line=document.createElement(tag)
  line.textContent=value
@@ -4851,6 +5256,7 @@ async function openSecurityReport(){
  const stats=$('#securityStats').querySelectorAll('strong')
  stats.forEach(el=>el.textContent='—')
  status.textContent='Pod 조회 중…'
+ const bg=$('#queueReports');bg.hidden=true;bg.onclick=null
  const batch=$('#reviewImages'),queue=[],levels=new Map(),affected=new Set()
  let reviewed=0,latest=''
  batch.disabled=true
@@ -4861,6 +5267,22 @@ async function openSecurityReport(){
   const result=await api({action:'imagesecurity',namespace},signal)
   if(signal.aborted)return
   const images=Object.entries(result.images).sort(([a],[b])=>a.localeCompare(b))
+  const reports=images.filter(([,v])=>v.digest)
+  let offset=0
+  function prepareBatch(){
+   bg.hidden=!passwordMode||!taskAvailable||offset>=reports.length
+   bg.textContent='백그라운드 보고서 조회 '+(offset+1)+'–'+Math.min(offset+10,reports.length)+' / '+reports.length
+  }
+  prepareBatch()
+  bg.onclick=run(async()=>{
+   if(signal.aborted||offset>=reports.length)return
+   const keys=reports.slice(offset,offset+10).map(([key])=>key)
+   const result=await taskAPI({op:'reports',namespace,images:keys})
+   if(signal.aborted)return
+   if(!result.id)throw Error('작업 등록 결과를 확인하세요.')
+   offset+=keys.length;prepareBatch()
+   selectedTask=result.id;taskSignature='';openTasks(false)
+  })
   let risky=0
   function summarize(){
    const values=[images.length,reviewed,reviewed?risky:'—',reviewed?affected.size:'—']
@@ -4905,11 +5327,7 @@ async function openSecurityReport(){
        a.download=image.digest.slice(7)+'.spdx.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
       }
       const list=securityLine(report,'details','')
-      securityLine(list,'summary','패키지와 라이선스 · '+data.sbom.packages.length+'개')
-      for(const pkg of data.sbom.packages){
-       const license=[pkg.licenseConcluded,pkg.licenseDeclared].find(x=>x&&!['NONE','NOASSERTION'].includes(x))
-       securityLine(list,'p',[pkg.name,pkg.versionInfo,license||'미확인',/AGPL|GPL-|SSPL/.test(license)?'정책 검토':''].filter(Boolean).join(' · '))
-      }
+      renderPackageRisk(list,data.sbom.packages,data.items)
      }
      for(const entry of data.items||[]){
       securityLine(report,'p',[entry.severity,entry.id,entry.package,entry.version,'수정 버전 '+(entry.fix||'미제공')].join(' · '))
@@ -5416,7 +5834,7 @@ const lifeCapo=!!portalPath&&goEnabled&&!localMode&&!passwordMode&&!sampleMode&&
 let lifeRead,lifeCheck,lifePending=false,lifeRecords=[],lifeProfiles=[],lifePlan=null
 const lifeForm=$('#lifeForm'),lifeField=k=>lifeForm.elements.namedItem(k)
 function leaveLifecycle(){
- mapData=mapWorker=null;mapSelected='';mapReview=false;mapNotice='';lifeCheckPending=false
+ clearRestoreCheck();mapData=mapWorker=null;mapSelected='';mapReview=false;mapNotice='';lifeCheckPending=false
  $('#clusterMap').replaceChildren()
  lifeRead?.abort();lifeCheck?.abort()
  lifePage.hidden=true;noticeMain.hidden=false;lifeForm.hidden=true
@@ -5427,6 +5845,50 @@ function lifeText(root,text,warn=false){
  const node=guideEl('p',text)
  if(warn)node.className='lifeRisk'
  root.append(node)
+}
+function clusterHealth(data){
+ const checks=[],t=uiText
+ const readiness=x=>typeof x.ready==='boolean'&&x.readyKnown!==false
+ const phase=x=>typeof x.phase==='string'&&!!x.phase&&x.phase!=='Unknown'
+ function add(key,label,select,healthy,advice,required=false,evidence=()=>true){
+  const r=data[key]
+  const known=r?.status===200&&Array.isArray(r.items)
+  const rows=known?r.items.filter(select):[]
+  const observed=rows.filter(evidence),bad=observed.filter(x=>!healthy(x))
+  const missing=!known||!!r.partial||(!rows.length&&required)||observed.length!==rows.length
+  let status
+  if(!known)status=r?.status===403?t('조회 권한 없음','Access denied'):t('조회 불가','Unavailable')
+  else if(r.partial)status=t('일부 조회','Partial results')
+  else if(!rows.length)status=required?t('대상 확인 필요','Check target'):t('미사용','Not in use')
+  else if(!observed.length)status=t('미확인 ','Unknown ')+rows.length
+  else status=(observed.length-bad.length)+'/'+observed.length+(missing?t(' · 미확인 ',' · Unknown ')+(rows.length-observed.length):'')
+  const affected=bad.slice(0,3).map(x=>[x.namespace,x.name].filter(Boolean).join('/')).join(', ')
+  checks.push({label,status,missing,ratio:missing||!rows.length?null:1-bad.length/rows.length,
+   advice:bad.length?advice+' · '+affected:missing?t('조회 범위와 점검 권한을 확인하세요.','Check scope and permissions.') :''})
+ }
+ add('nodes',t('Ready 노드','Ready nodes'),()=>true,n=>n.ready,t('노드 상태와 이벤트 확인','Check node conditions and events'),true,readiness)
+ add('pods',t('시스템 Pod','System pods'),p=>p.namespace==='kube-system',p=>p.phase==='Running'&&p.ready,t('컨테이너 상태와 로그 확인','Check containers and logs'),true,p=>readiness(p)&&phase(p))
+ add('persistentvolumeclaims',t('볼륨 요청','Volume claims'),()=>true,p=>p.phase==='Bound',t('스토리지 클래스와 소비 Pod 확인','Check storage classes and consuming pods'),false,phase)
+ add('persistentvolumes',t('볼륨','Volumes'),()=>true,p=>['Available','Bound'].includes(p.phase),t('회수 정책과 연결 상태 확인','Check reclaim policy and attachment'),false,phase)
+ const system=p=>p.namespace==='kube-system'
+ add('pods',t('네트워크 · DNS Pod Ready','Network · DNS pod readiness'),p=>system(p)&&p.dns!==false,
+  p=>p.ready,t('CoreDNS 및 서비스 엔드포인트 확인','Check CoreDNS and service endpoints'),true,p=>p.dns===true&&readiness(p))
+ add('pods',t('보안 · 비특권 Pod','Security · Unprivileged pods'),p=>!['kube-system','kube-node-lease','kube-public'].includes(p.namespace),
+  p=>!p.privileged,t('특권 컨테이너 필요 여부 검토','Review privileged containers'),false,p=>typeof p.privileged==='boolean')
+ const cert=data.apiCertificate
+ const valid=cert?.status===200&&Number.isInteger(cert.days)&&typeof cert.expires==='string'&&Number.isFinite(Date.parse(cert.expires))
+ checks.push({label:t('API TLS 인증서','API TLS certificate'),missing:!valid,ratio:valid?Number(cert.days>=30):null,
+  status:valid?cert.days+t('일 남음 · ',' days left · ')+cert.expires.slice(0,10)+t(' UTC 만료',' UTC expiry'):cert?.status===403?t('조회 권한 없음','Access denied'):t('인증서 검증 불가','Cannot verify certificate'),
+  advice:!valid||cert.days<30?t('갱신과 신뢰 체인 확인','Check renewal and trust chain'):''})
+ const tls=data.ingressTLS
+ const complete=tls?.status===200&&[tls.total,tls.unknown,tls.warning].every(n=>Number.isInteger(n)&&n>=0)&&tls.unknown+tls.warning<=tls.total
+ const missing=!complete||tls.unknown>0
+ checks.push({label:'Ingress TLS · cert-manager',missing,ratio:missing||!tls.total?null:(tls.total-tls.warning)/tls.total,
+  status:tls?.status===403?t('조회 권한 없음','Access denied'):!complete?t('조회 미완료','Incomplete'):!tls.total?t('미사용','Not in use'):t(tls.total+'건 · 만료 임박 또는 미준비 '+tls.warning+'건 · 확인 불가 '+tls.unknown+'건',tls.total+' total · Expiring or not ready '+tls.warning+' · Unknown '+tls.unknown),
+  advice:tls?.certificateStatus===403&&tls.total?t('Certificate 목록 조회 권한 확인','Check Certificate list permissions'):missing||tls.warning?t('실제 제공 인증서를 확인하세요.','Verify the certificate served by the endpoint.') :''})
+ const ratios=checks.filter(c=>c.ratio!==null)
+ const score=checks.some(c=>c.missing)||!ratios.length?null:Math.round(100*ratios.reduce((n,c)=>n+c.ratio,0)/ratios.length)
+ return {score,checks}
 }
 function renderLifecycle(data){
  const root=$('#lifeChecks');root.replaceChildren()
@@ -5442,6 +5904,24 @@ function renderLifecycle(data){
   if(result.partial)lifeText(box,label+' · 일부만 조회됨. 전체 수량을 확인하세요.',true)
   return result.items
  }
+ const health=clusterHealth(data)
+ const summary=panel(uiText('클러스터 Health Check · ','Cluster health · ')+(health.score===null?uiText('점수 보류','Score withheld'):health.score+' / 100'))
+ lifeText(summary,uiText('항목별 정상 비율 평균 · DNS는 Pod 준비 상태, 보안은 기본 시스템 영역 외 특권 설정, API 인증서는 잔여 30일 기준입니다. 미사용 항목은 제외합니다.','Mean of observed check ratios. DNS measures pod readiness, security checks non-system pods, and API TLS requires 30 days remaining. Unused checks are excluded.'))
+ for(const c of health.checks){
+  lifeText(summary,c.label+' · '+c.status+(c.advice?' — '+c.advice:''),c.missing||!!c.advice)
+ }
+ const tls=data.ingressTLS
+ if(tls?.findings?.length){
+  const detail=document.createElement('details')
+  const total=tls.unknown+tls.warning
+  detail.append(guideEl('summary',englishUI()?'Ingress TLS findings ('+total+')':'Ingress TLS 확인 대상 '+total+'건'))
+  const reasons=englishUI()?{unknown:'Certificate unavailable','no-expiry':'No expiry','not-ready':'Not ready',expiring:'Expires within 30 days',expired:'Expired'}:{unknown:'인증서 연결 확인 불가','no-expiry':'만료일 미확인','not-ready':'인증서 미준비',expiring:'30일 이내 만료',expired:'만료됨'}
+  for(const row of tls.findings){
+   lifeText(detail,[row.namespace+'/'+row.ingress,'TLS #'+(row.index+1),reasons[row.reason]||row.reason,row.expiry&&row.expiry.slice(0,10)+' UTC'].filter(Boolean).join(' · '),true)
+  }
+  if(total>tls.findings.length)lifeText(detail,englishUI()?'First 50 entries shown':'최대 50건까지 표시합니다.')
+  summary.append(detail)
+ }
  const nodesBox=panel('노드 상태와 버전'),nodes=list(nodesBox,'nodes','노드')
  if(nodes){
   const cp=nodes.filter(n=>n.controlPlane).length
@@ -5451,7 +5931,7 @@ function renderLifecycle(data){
  const impact=panel('워커 축소 · 퇴거 영향'),pods=list(impact,'pods','Pod'),budgets=list(impact,'poddisruptionbudgets','PodDisruptionBudget')
  if(nodes)for(const n of nodes){
   const line=guideEl('div','');line.className='lifeLine'
-  line.append(guideEl('strong',n.name),guideEl('span',n.version),guideEl('span',(n.ready?'Ready':'준비 안 됨')+(n.cordoned?' · 스케줄 중지':'')))
+  line.append(guideEl('strong',n.name),guideEl('span',n.version),guideEl('span',(n.readyKnown===false?uiText('준비 상태 미확인','Readiness unknown'):n.ready?'Ready':uiText('준비 안 됨','Not ready'))+(n.cordoned?' · 스케줄 중지':'')))
   nodesBox.append(line)
   if(n.controlPlane||!pods)continue
   const active=pods.filter(x=>x.node===n.name),movable=active.filter(x=>!['DaemonSet','Node'].includes(x.owner))
@@ -5477,7 +5957,7 @@ function renderLifecycle(data){
  }
  lifeText(storage,'백업 목록만으로 복원 가능 여부나 etcd 보존 여부를 확인할 수 없습니다.')
 }
-function planVelero(){
+function veleroManifest(){
  const f=$('#veleroPlan')
  const val=k=>f.elements.namedItem(k).value.trim()
  const type=val('operation'),name=val('objectName'),namespace=val('controller')
@@ -5491,9 +5971,61 @@ function planVelero(){
  const spec=restore?{backupName:val('backup'),includedNamespaces:[target],namespaceMapping:{[target]:dest},...(withPV?{}:{includeClusterResources:false,excludedResources:['persistentvolumeclaims']}),restorePVs:withPV}:type==='Schedule'?{schedule:val('cron'),template}:template
  if(type==='Schedule'&&val('cron').split(/\s+/).length!==5)throw Error('예약은 5개 필드 cron 형식으로 입력하세요.')
  const manifest={apiVersion:'velero.io/v1',kind:type,metadata:{name,namespace},spec}
- return compare({action:'create',resource:'velero.io/v1/'+type.toLowerCase()+'s',namespace,name,yaml:JSON.stringify(manifest)})
+ return manifest
+}
+function planVelero(){
+ const manifest=veleroManifest(),{name,namespace}=manifest.metadata
+ return compare({action:'create',resource:'velero.io/v1/'+manifest.kind.toLowerCase()+'s',namespace,name,yaml:JSON.stringify(manifest)})
+}
+let restoreCheck=0
+function clearRestoreCheck(){
+ restoreCheck++
+ $('#restoreResult').replaceChildren()
+}
+$('#veleroPlan').addEventListener('input',clearRestoreCheck)
+$('#restorePreview').onclick=async()=>{
+ clearRestoreCheck()
+ const check=restoreCheck, epoch=generation, output=$('#restoreResult')
+ const current=()=>check===restoreCheck&&epoch===generation&&!$('#lifePage').hidden
+ try{
+  const manifest=veleroManifest()
+  if(manifest.kind!=='Restore')return
+  const {backupName,namespaceMapping,restorePVs}=manifest.spec
+  const [[src,dest]]=Object.entries(namespaceMapping)
+  output.textContent='원본 백업과 대상 네임스페이스 확인 중…'
+  const data=await api({action:'cluster-preflight'},undefined,{silentProbe:true})
+  if(!current())return
+  const backup=data.backups?.items?.find(item=>item.name===backupName&&item.namespace===manifest.metadata.namespace)
+  const warnings=[]
+  if(data.backups?.status!==200||data.backups.partial)warnings.push('백업 목록 불완전 · 조회 권한과 Velero 설치 확인 필요')
+  else if(!backup)warnings.push('선택한 백업을 찾을 수 없습니다.')
+  else if(backup.phase!=='Completed')warnings.push('백업 완료 여부 확인 필요')
+  let state='존재함'
+  try{
+   await api({action:'read',resource:'namespaces',name:dest,id:'namespace-form'},undefined,{silentProbe:true})
+   warnings.push('기존 네임스페이스에 같은 이름의 자원이 있으면 복원이 건너뛰어질 수 있습니다.')
+  }catch(e){
+   if(e.status===404)state='없음'
+   else{state='확인 불가';warnings.push('대상 네임스페이스 상태를 확인할 수 없습니다.')}
+  }
+  if(!current())return
+  output.replaceChildren()
+  output.append(guideEl('h3',src+' → '+dest))
+  lifeText(output,'백업 '+manifest.metadata.namespace+'/'+backupName+' · '+(backup?.phase||'미확인')+' · 대상 '+state)
+  lifeText(output,restorePVs?'볼륨 복원 요청 · 스냅샷과 스토리지 호환성을 확인하세요.':'리소스만 복원 · PVC와 클러스터 범위 자원 제외')
+  for(const [key,label] of [['pods','Pod'],['persistentvolumeclaims','PVC']]){
+   const group=data[key]
+   const count=ns=>group?.status===200&&!group.partial?group.items.filter(x=>x.namespace===ns).length:'미확인'
+   lifeText(output,'현재 '+label+' · 원본 '+count(src)+' / 대상 '+count(dest))
+  }
+  for(const message of warnings)lifeText(output,message,true)
+  lifeText(output,'읽기 전용 예상 결과입니다. 백업 내부 파일과 실제 복원 성공 여부는 별도 확인이 필요합니다.')
+  output.append(guideEl('pre',JSON.stringify(manifest,null,2)))
+ }catch(e){if(current())output.textContent=e.message}
+
 }
 $('#veleroPlan').onchange=()=>{
+ clearRestoreCheck()
  const type=$('#veleroPlan').elements.namedItem('operation').value
  for(const el of document.querySelectorAll('#veleroPlan [data-for]'))el.hidden=!el.dataset.for.split(' ').includes(type)
 }
@@ -5538,47 +6070,47 @@ function nodeRings(n,usage,el){
 function nodeDetail(n,usage,pods,el,box){
  const state=el('div','cmResult',mapNotice)
  state.setAttribute('role','status')
- box.replaceChildren(el('strong','',n.name),el('small','',(n.controlPlane?'제어 노드':'워커')+' · '+n.version+' · '+(n.cordoned?'스케줄 중지':'스케줄 허용')),nodeRings(n,usage,el))
+ box.replaceChildren(el('strong','',n.name),el('small','',(n.controlPlane?uiText('제어 노드','Control plane'):uiText('워커','Worker'))+' · '+n.version+' · '+(n.cordoned?uiText('스케줄 중지','Scheduling disabled'):uiText('스케줄 허용','Scheduling enabled'))),nodeRings(n,usage,el))
  if(usage){
   for(const gauge of box.querySelectorAll('.cmRing'))box.append(el('small','',gauge.title))
-  if(usage.time)box.append(el('small','','측정 '+new Date(usage.time).toLocaleTimeString('ko-KR')))
- }else box.append(el('small','',mapData.nodeUsage?.status===403?'Metrics API 조회 권한 없음':'노드 메트릭 미수신'))
+  if(usage.time)box.append(el('small','',uiText('측정 ','Measured ')+new Date(usage.time).toLocaleTimeString(uiText('ko-KR','en-US'))))
+ }else box.append(el('small','',mapData.nodeUsage?.status===403?uiText('Metrics API 조회 권한 없음','Metrics API access denied'):uiText('노드 메트릭 미수신','No node metrics')))
  const tools=el('div','cmTools')
- tools.append(button('레이블 · Taint',async()=>{
+ tools.append(button(uiText('레이블 · Taint','Labels and taints'),async()=>{
   const b={name:n.name,resource:'nodes'}
   const d=await api({...b,action:'read',id:'form'})
   if(mapSelected!==n.name||lifePage.hidden||mapReview)return
-  if(!d.manifest)throw Error('노드 상세 정보가 없습니다.')
+  if(!d.manifest)throw Error(uiText('노드 상세 정보가 없습니다.','Node details unavailable.'))
   resourceForm({...b,action:'update'},d.manifest,n.ready?'Ready':'NotReady',d.access)
- }),button('노드 장애 분석',()=>{showGuide('nodes',{name:n.name,phase:(n.signals||[]).join(' · ')})
+ }),button(uiText('노드 장애 분석','Analyze node'),()=>{showGuide('nodes',{name:n.name,phase:(n.signals||[]).join(' · ')})
  const q=$('#guideBody textarea');if(q)q.value='노드 상태와 압박 신호를 근거로 원인 후보와 안전한 점검 순서를 알려주세요.'}))
  box.append(tools)
  for(const signal of n.signals||[])box.append(el('p','bad',signal))
- if(!n.controlPlane)box.append(el('small','',!n.cordoned?'유지보수 1/4 · Cordon으로 신규 배치를 중지하세요.':!pods||mapData.pods.partial?'퇴거 범위 확인 필요':pods.some(p=>!['DaemonSet','Node'].includes(p.owner))?'유지보수 2/4 · 퇴거 대상을 검토한 뒤 Drain을 실행하세요.':'유지보수 3/4 · 재배치를 확인하세요. 작업 종료 후 4/4 Uncordon을 실행하세요.'))
+ if(!n.controlPlane)box.append(el('small','',!n.cordoned?uiText('유지보수 1/4 · Cordon으로 신규 배치를 중지하세요.','Maintenance 1/4 · Cordon to stop new scheduling.'):!pods||mapData.pods.partial?uiText('퇴거 범위 확인 필요','Review eviction scope'):pods.some(p=>!['DaemonSet','Node'].includes(p.owner))?uiText('유지보수 2/4 · 퇴거 대상을 검토한 뒤 Drain을 실행하세요.','Maintenance 2/4 · Review evictions before draining.'):uiText('유지보수 3/4 · 재배치를 확인하세요. 작업 종료 후 4/4 Uncordon을 실행하세요.','Maintenance 3/4 · Verify rescheduling. Finish with 4/4 Uncordon.')))
  const actions=el('div','cmActions'),review=el('div','cmReview')
  box.append(actions,review,state)
  function ask(op){
   mapReview=true
   actions.hidden=true
   const drain=op==='Drain'
-  const message=drain?'DaemonSet과 미러 Pod는 유지합니다. PDB를 준수하며 로컬 볼륨 또는 보호 대상이 있으면 중단합니다. 일부 Pod만 퇴거될 수 있고 Cordon은 유지됩니다.':op==='Cordon'?'새 Pod 스케줄을 중지합니다. 기존 Pod는 유지됩니다.':'새 Pod를 다시 배치할 수 있게 합니다.'
-  review.replaceChildren(el('strong','',op+' 확인'),el('p','',noticeClusterName+' / '+n.name),el('p','',message))
+  const message=drain?uiText('DaemonSet과 미러 Pod는 유지합니다. PDB를 준수하며 로컬 볼륨 또는 보호 대상이 있으면 중단합니다. 일부 Pod만 퇴거될 수 있고 Cordon은 유지됩니다.','DaemonSet and mirror pods stay. Drain respects PDBs and stops for local volumes or protected pods. Evictions may be partial. The node stays cordoned.'):op==='Cordon'?uiText('새 Pod 스케줄을 중지합니다. 기존 Pod는 유지됩니다.','Stop new scheduling. Existing pods stay.'):uiText('새 Pod를 다시 배치할 수 있게 합니다.','Allow scheduling again.')
+  review.replaceChildren(el('strong','',op+uiText(' 확인',' confirmation')),el('p','',noticeClusterName+' / '+n.name),el('p','',message))
   const input=el('input','')
-  const cancel=button('취소',()=>{mapReview=false;drawClusterMap()})
-  const apply=button(op+' 실행',async()=>{
+  const cancel=button(uiText('취소','Cancel'),()=>{mapReview=false;drawClusterMap()})
+  const apply=button(op+uiText(' 실행',' now'),async()=>{
    apply.disabled=cancel.disabled=true
-   state.textContent='처리 중…'
+   state.textContent=uiText('처리 중…','Working…')
    const session=mapData
    try{
     const result=await api({action:'node-'+op.toLowerCase(),resource:'nodes',name:n.name,version:n.uid,input:drain?input.value:n.name})
-    if(session===mapData)mapNotice=drain?'퇴거 접수 '+result.accepted+'개 · 남은 Pod와 재배치 상태를 확인하세요.':op+' 적용 완료'
+    if(session===mapData)mapNotice=drain?uiText('퇴거 접수 ','Evictions accepted: ')+result.accepted+uiText('개 · 남은 Pod와 재배치 상태를 확인하세요.',' · Check remaining pods and rescheduling.'):op+uiText(' 적용 완료',' complete')
    }catch(e){if(session===mapData)mapNotice=e.message}
    finally{if(session===mapData){mapReview=false;await checkLifecycle()}}
   },'primary')
   if(drain){
    apply.disabled=true
-   input.placeholder='노드 이름 입력'
-   input.setAttribute('aria-label','Drain 확인용 노드 이름')
+   input.placeholder=uiText('노드 이름 입력','Enter node name')
+   input.setAttribute('aria-label',uiText('Drain 확인용 노드 이름','Node name to confirm drain'))
    input.oninput=()=>{apply.disabled=input.value!==n.name}
    review.append(input)
   }
@@ -5588,12 +6120,12 @@ function nodeDetail(n,usage,pods,el,box){
   const op=n.cordoned?'Uncordon':'Cordon'
   actions.append(button(op,()=>ask(op)))
   if(n.cordoned&&pods&&!mapData.pods.partial)actions.append(button('Drain',()=>ask('Drain')))
- }else actions.textContent='제어 노드 변경은 지원하지 않습니다.'
- if(!pods){box.append(el('p','',mapData.pods?.status===403?'Pod 조회 권한 없음':'Pod 조회 실패'));return}
+ }else actions.textContent=uiText('제어 노드 변경은 지원하지 않습니다.','Control plane changes are unsupported.')
+ if(!pods){box.append(el('p','',mapData.pods?.status===403?uiText('Pod 조회 권한 없음','Pod access denied'):uiText('Pod 조회 실패','Failed to list pods')));return}
  const remaining=pods.filter(p=>!['DaemonSet','Node'].includes(p.owner))
- box.append(el('strong','','Pod '+pods.length+'개 · 퇴거 검토 '+remaining.length+'개'))
+ box.append(el('strong','','Pod '+pods.length+uiText('개 · 퇴거 검토 ',' · Review for eviction: ')+remaining.length+uiText('개','')))
  const scroll=el('div','cmPodList')
- for(const p of pods)scroll.append(el('small','',p.namespace+' / '+p.name+' · '+p.phase+' · '+(p.owner||'관리자 없음')+(p.local?' · 로컬 볼륨':'')))
+ for(const p of pods)scroll.append(el('small','',p.namespace+' / '+p.name+' · '+p.phase+' · '+(p.owner||uiText('관리자 없음','Unmanaged'))+(p.local?uiText(' · 로컬 볼륨',' · Local volume'):'')))
  box.append(scroll)
 }
 function drawClusterMap(){
@@ -5602,10 +6134,10 @@ function drawClusterMap(){
  if(!data||lifePage.hidden)return
  const read=k=>data[k]?.status===200&&Array.isArray(data[k].items)?data[k].items:null
  const nodes=read('nodes'),pods=read('pods')
- const denied=k=>data[k]?.status===403?'권한 없음':'조회 실패'
+ const denied=k=>data[k]?.status===403?uiText('권한 없음','Access denied'):uiText('조회 실패','Request failed')
  root.classList.toggle('cmMessage',!nodes)
- if(!nodes){root.textContent='노드 · '+denied('nodes');return}
- const count=(k,n)=>n+(data[k].partial?' 이상':'')
+ if(!nodes){root.textContent=uiText('노드 · ','Nodes · ')+denied('nodes');return}
+ const count=(k,n)=>n+(data[k].partial?uiText(' 이상',' or more'):'')
  const workers=nodes.filter(n=>!n.controlPlane),ready=workers.filter(n=>n.ready).length
  const groups=new Map()
  for(const p of pods||[]){
@@ -5620,9 +6152,9 @@ function drawClusterMap(){
  }
  const graph=el('div','cmGraph'),hub=el('div','cmHub'),orb=el('button','cmOrb')
  orb.append(icon('M8 2h8v6H8zM12 8v4M5 16v-4h14v4M2 16h6v6H2zM16 16h6v6h-6z'))
- orb.setAttribute('aria-label',noticeClusterName+' 요약');orb.setAttribute('aria-expanded','false')
+ orb.setAttribute('aria-label',noticeClusterName+uiText(' 요약',' summary'));orb.setAttribute('aria-expanded','false')
  const tip=el('div','cmTip')
- for(const [label,value] of [['등록 노드',count('nodes',nodes.length)],['제어 노드',count('nodes',nodes.length-workers.length)],['워커 Ready',count('nodes',ready)],['실행 Pod',pods?count('pods',pods.filter(p=>p.phase==='Running').length):denied('pods')]]){
+ for(const [label,value] of [[uiText('등록 노드','Registered nodes'),count('nodes',nodes.length)],[uiText('제어 노드','Control plane'),count('nodes',nodes.length-workers.length)],[uiText('워커 Ready','Ready workers'),count('nodes',ready)],[uiText('실행 Pod','Running pods'),pods?count('pods',pods.filter(p=>p.phase==='Running').length):denied('pods')]]){
   tip.append(el('span','',label),el('b','',String(value)))
  }
  orb.onclick=()=>orb.setAttribute('aria-expanded',String(orb.getAttribute('aria-expanded')!=='true'))
@@ -5641,20 +6173,20 @@ function drawClusterMap(){
  for(const n of [...nodes].sort((a,b)=>Number(b.controlPlane)-Number(a.controlPlane)||a.name.localeCompare(b.name))){
   const b=el('button','cmNode'),tone=!n.ready?'bad':n.cordoned?'wait':'ok'
   b.dataset.node=n.name
-  b.append(icon(n.controlPlane?'M12 2L3 6v6q0 6 9 10 9-4 9-10V6zM8 12l3 3 5-6':'M2 3h20v7H2zM2 14h20v7H2zM5 6h3M5 17h3'),el('b','',n.name),el('span',tone,(!n.ready?'NotReady':'Ready')+(n.cordoned?' · 스케줄 중지':'')),el('small','','Pod '+(pods?count('pods',groups.get(n.name)?.length||0):denied('pods'))))
+  b.append(icon(n.controlPlane?'M12 2L3 6v6q0 6 9 10 9-4 9-10V6zM8 12l3 3 5-6':'M2 3h20v7H2zM2 14h20v7H2zM5 6h3M5 17h3'),el('b','',n.name),el('span',tone,(n.readyKnown===false?'Unknown':!n.ready?'NotReady':'Ready')+(n.cordoned?' · 스케줄 중지':'')),el('small','','Pod '+(pods?count('pods',groups.get(n.name)?.length||0):denied('pods'))))
   for(const signal of n.signals||[])if(signal!=='NotReady')b.append(el('span','bad',signal))
   b.append(nodeRings(n,metrics.get(n.name),el))
   b.onclick=()=>{choose(n);if(!mapReview&&window.innerWidth<=1100)detail.scrollIntoView({block:'nearest'})};list.append(b)
  }
  const active=nodes.find(n=>n.name===mapSelected)
  if(active)choose(active)
- else detail.textContent=nodes.length?'노드를 선택하면 버전과 배치된 Pod를 확인할 수 있습니다.':'등록된 노드가 없습니다.'
+ else detail.textContent=nodes.length?uiText('노드를 선택하면 버전과 배치된 Pod를 확인할 수 있습니다.','Select a node to view its version and pods.'):uiText('등록된 노드가 없습니다.','No registered nodes.')
  graph.append(hub,list)
  const panel=el('div','cmPanel'),s=mapWorker
- panel.append(el('strong','','워커 Ready / 등록'),el('h2','',ready+' / '+workers.length+(data.nodes.partial?' (일부)':'')))
- if(workers.length)panel.append(scaleBar('등록 워커 준비 상태',ready,workers.length,ready!==workers.length))
- panel.append(el('p','','등록 노드 '+count('nodes',nodes.length)+' · 활성 Pod '+(pods?count('pods',pods.length):denied('pods'))))
- if(groups.has(''))panel.append(el('p','wait','미배치 Pod '+groups.get('').length))
+ panel.append(el('strong','',uiText('워커 Ready / 등록','Workers ready / registered')),el('h2','',ready+' / '+workers.length+(data.nodes.partial?uiText(' (일부)',' (partial)'):'')))
+ if(workers.length)panel.append(scaleBar(uiText('등록 워커 준비 상태','Worker readiness'),ready,workers.length,ready!==workers.length))
+ panel.append(el('p','',uiText('등록 노드 ','Registered nodes ')+count('nodes',nodes.length)+uiText(' · 조회된 Pod ',' · Listed pods ')+(pods?count('pods',pods.length):denied('pods'))))
+ if(groups.has(''))panel.append(el('p','wait',uiText('미배치 Pod ','Unscheduled pods ')+groups.get('').length))
  if(lifeCapo){
   panel.append(el('strong','','CAPO 워커 변경'))
   if(s&&Number.isInteger(s.target)){
@@ -5664,8 +6196,8 @@ function drawClusterMap(){
    if(!data.nodes.partial&&s.target>workers.length&&!s.stable&&!s.reason)list.append(el('div','cmPending','등록 전 · 목표까지 '+(s.target-workers.length)+'대'))
   }else panel.append(el('p','',s?.error||'변경 정보 없음'))
  }
- if(data.nodes.partial||data.pods?.partial)panel.append(el('p','wait','일부 자원만 조회되었습니다.'))
- panel.append(el('small','','노드 관측 '+data.observed))
+ if(data.nodes.partial||data.pods?.partial)panel.append(el('p','wait',uiText('일부 자원만 조회되었습니다.','Partial results only.')))
+ panel.append(el('small','',uiText('노드 관측 ','Observed ')+data.observed))
  panel.append(detail)
  root.replaceChildren(graph,panel)
 }
@@ -5690,7 +6222,7 @@ async function checkLifecycle(auto=false){
   const data=await api({action:'cluster-preflight'},signal,{silentProbe:true})
   if(signal.aborted)return
   if(mapReview)return
-  mapData={...data,observed:new Date().toLocaleTimeString('ko-KR')}
+  mapData={...data,observed:new Date().toLocaleTimeString(uiText('ko-KR','en-US'))}
   drawClusterMap()
   if(auto!==true||!$('#lifeChecks details[open]'))renderLifecycle(data)
   status.textContent='전체 네임스페이스 · '+new Date().toLocaleString('ko-KR')+' · 읽기 전용'
@@ -6227,11 +6759,24 @@ if(passwordMode){
   const {current,clusters,admin,username}=await res.json()
   open.hidden=!admin
   clusterSelect.replaceChildren(...clusters.map(key=>new Option(key,key)))
+  if(!authPaused)configureFleet(clusters)
   noticeClusterName=noticeClusterId=current
   renderAlerts()
   clusterSelect.value=current;clusterSelect.disabled=clusters.length<2
-  clusterSelect.onchange=()=>switchCluster(clusterSelect.value==='primary'?'/console/':'/console/clusters/'+encodeURIComponent(clusterSelect.value)+'/')
+  clusterSelect.onchange=()=>switchCluster(localClusterPath(clusterSelect.value))
+  if(username){
+   preferredKey='ki2.start.1.'+username
+   try{
+    const preferred=localStorage.getItem(preferredKey)
+    const first=sessionStorage.getItem('ki2.started')!==username
+    sessionStorage.setItem('ki2.started',username)
+    if(first&&location.pathname==='/console/'&&!location.search&&!location.hash&&preferred&&preferred!==current&&clusters.includes(preferred)){
+     switchCluster(localClusterPath(preferred));return
+    }
+   }catch{}
+  }
   accountButton.title=username
+  loadPersonal(username,current)
   bindAccess(admin,username,current)
  }).catch(()=>{clusterSelect.title='클러스터 연결 정보를 읽지 못했습니다.'})
  const labels={profile:'정보 수정',create:'사용자 생성',password:'비밀번호 변경',lock:'계정 잠금',unlock:'잠금 해제',delete:'계정 삭제'}
@@ -6399,6 +6944,19 @@ function bindAccess(admin,username,current){
   list.replaceChildren()
   try{
    const data=await call('sessions')
+   const runtime=$('#runtimeStatus')
+   runtime.hidden=!admin||document.body.dataset.preview==='true'
+   if(!runtime.hidden){
+    runtime.textContent='콘솔 상태 확인 중…'
+    const before=performance.now()
+    try{
+     const state=await call('runtime-status')
+     const row=guideEl('p','활성 세션 '+data.sessions.length+' / '+state.maxSessions+' · 가동 '+Math.floor(state.uptimeSeconds/60)+'분')
+     const busy=Number.isFinite(state.runtimeBusy)?state.runtimeBusy.toFixed(1)+'%':'측정 대기'
+     runtime.replaceChildren(row,guideEl('p','Go 런타임 누적 비유휴 비율 '+busy+' · 힙 '+(state.heapBytes/1048576).toFixed(1)+' MiB · 고루틴 '+state.goroutines),
+       guideEl('p',state.database+' 연결 '+state.dbBusy+'/'+state.dbOpen+' · DB 조회 '+(state.dbMicros/1000).toFixed(2)+' ms · 상태 API '+Math.round(performance.now()-before)+' ms'))
+    }catch(err){runtime.textContent=err.message}
+   }
    for(const entry of data.sessions.sort((a,b)=>b.started.localeCompare(a.started))){
     const row=document.createElement('div'),text=document.createElement('span'),end=document.createElement('button')
     row.className='row';row.style.cssText='padding:12px 0;gap:10px;flex-wrap:wrap;border-top:1px solid #8884'
@@ -6449,6 +7007,7 @@ function bindAccess(admin,username,current){
      line.textContent=[new Date(item.at).toLocaleString(),item.actor,labels[item.action]||item.action,item.target].filter(Boolean).join(' · ')
      events.append(line)
     }
+    if(body)void refresh()
     status.textContent=body?'정책을 저장했습니다.':'최근 10,000건까지 보관합니다.'
    }catch(err){status.textContent=err.message}
   }

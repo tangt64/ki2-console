@@ -126,7 +126,21 @@ func TestHelmPreviewShowsCRDsOnlyOnInstall(t *testing.T) {
 	}
 }
 
+func TestCanceledCatalogSkipsLocalIO(t *testing.T) {
+	t.Setenv("KI2_CATALOG_DIR", t.TempDir()+"/absent")
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if status, _ := catalog(ctx); status != http.StatusGatewayTimeout {
+		t.Fatalf("canceled request must stop before opening catalog: %d", status)
+	}
+}
+
 func TestRemoteCatalogCancelsDownloads(t *testing.T) {
+	t.Run("registry-only", func(t *testing.T) { checkCatalogCancel(t, t.TempDir()) })
+	t.Run("with-bundled-charts", func(t *testing.T) { checkCatalogCancel(t, "../../server/catalog") })
+}
+
+func checkCatalogCancel(t *testing.T, dir string) {
 	started := make(chan struct{}, 8)
 	stopped := make(chan struct{}, 8)
 	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
@@ -135,7 +149,7 @@ func TestRemoteCatalogCancelsDownloads(t *testing.T) {
 		stopped <- struct{}{}
 	}))
 	defer server.Close()
-	t.Setenv("KI2_CATALOG_DIR", "../../server/catalog")
+	t.Setenv("KI2_CATALOG_DIR", dir)
 	t.Setenv("KI2_HELM_OCI_AUTH_FILE", "")
 	t.Setenv("KI2_HELM_OCI_LOOPBACK_HTTP", "true")
 	t.Setenv("KI2_HELM_METALLB_ENABLED", "false")
@@ -155,11 +169,11 @@ func TestRemoteCatalogCancelsDownloads(t *testing.T) {
 		status, _ := catalog(ctx)
 		result <- status
 	}()
-	for range 4 {
+	for n := range 4 {
 		select {
 		case <-started:
 		case <-time.After(3 * time.Second):
-			t.Fatal("catalog did not start four downloads")
+			t.Fatalf("only %d of four downloads started, %d slots active", n, len(catalogDownloadSlots))
 		}
 	}
 	if active := len(catalogDownloadSlots); active != 4 {

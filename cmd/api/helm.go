@@ -271,6 +271,9 @@ func remoteCatalogEntry(ctx context.Context, id, ref string) obj {
 }
 
 func catalog(ctx context.Context) (int, obj) {
+	if ctx.Err() != nil {
+		return upstream(504)
+	}
 	dir := catalogDir()
 	items, err := os.ReadDir(dir)
 	if err != nil {
@@ -278,6 +281,9 @@ func catalog(ctx context.Context) (int, obj) {
 	}
 	out := []obj{}
 	for _, d := range items {
+		if ctx.Err() != nil {
+			return upstream(504)
+		}
 		if !d.IsDir() || !namespaces.MatchString(d.Name()) {
 			continue
 		}
@@ -312,6 +318,10 @@ func catalog(ctx context.Context) (int, obj) {
 	remote := make([]obj, len(keys))
 	var downloads sync.WaitGroup
 	for i, id := range keys {
+		if ctx.Err() != nil {
+			downloads.Wait()
+			return upstream(504)
+		}
 		if !namespaces.MatchString(id) {
 			continue
 		}
@@ -326,7 +336,9 @@ func catalog(ctx context.Context) (int, obj) {
 		}
 		downloads.Go(func() {
 			defer func() { <-catalogDownloadSlots }()
-			remote[i] = remoteCatalogEntry(ctx, id, refs[id])
+			if ctx.Err() == nil {
+				remote[i] = remoteCatalogEntry(ctx, id, refs[id])
+			}
 		})
 	}
 	downloads.Wait()

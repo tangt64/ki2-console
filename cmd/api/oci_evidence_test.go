@@ -85,3 +85,35 @@ func TestImagePlatforms(t *testing.T) {
 		t.Fatal("merged different runtime digests")
 	}
 }
+
+func TestOCIDiscoveryFallback(t *testing.T) {
+	t.Setenv("KI2_OCI_AUTH_FILE", "")
+	digest := "sha256:" + strings.Repeat("a", 64)
+	var indexReads int
+	status := 404
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v2/demo/app/referrers/" + digest:
+			w.WriteHeader(status)
+		case "/v2/demo/app/manifests/sha256-" + strings.Repeat("a", 64):
+			indexReads++
+			fmt.Fprint(w, `{"schemaVersion":2,"mediaType":"application/vnd.oci.image.index.v1+json","manifests":[]}`)
+		default:
+			t.Errorf("unexpected request %s", r.URL.Path)
+			w.WriteHeader(404)
+		}
+	}))
+	defer provider.Close()
+	for _, code := range []int{404, 405, 401, 403} {
+		status = code
+		before := indexReads
+		_, res := ociEvidence(t.Context(), provider.URL, "demo/app", digest)
+		if code == 404 || code == 405 {
+			if indexReads != before+1 || res["state"] != "검사 보고서 미생성" {
+				t.Fatal(code, res)
+			}
+		} else if indexReads != before {
+			t.Fatal("unexpected discovery after authorization error")
+		}
+	}
+}

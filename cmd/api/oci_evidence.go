@@ -28,11 +28,17 @@ func ociEvidence(ctx context.Context, base, repo, digest string) (int, obj) {
 		if !runtimeDigest.MatchString(hash) {
 			return nil, 502
 		}
-		req, err := http.NewRequestWithContext(ctx, "GET", base+"/v2/"+repo+"/"+path+"/"+hash, nil)
+		ref := path + "/" + hash
+		if path == "index" {
+			ref = "manifests/" + strings.Replace(hash, ":", "-", 1)
+		}
+		req, err := http.NewRequestWithContext(ctx, "GET", base+"/v2/"+repo+"/"+ref, nil)
 		if err != nil {
 			return nil, 502
 		}
-		if path == "manifests" {
+		if path == "index" || path == "referrers" {
+			req.Header.Set("Accept", "application/vnd.oci.image.index.v1+json")
+		} else if path == "manifests" {
 			req.Header.Set("Accept", "application/vnd.oci.image.manifest.v1+json")
 		}
 		if f := os.Getenv("KI2_OCI_AUTH_FILE"); f != "" {
@@ -53,12 +59,19 @@ func ociEvidence(ctx context.Context, base, repo, digest string) (int, obj) {
 		}
 		raw, err := io.ReadAll(io.LimitReader(resp.Body, (16<<20)+1))
 		var doc obj
-		if err != nil || len(raw) > 16<<20 || path != "referrers" && fmt.Sprintf("sha256:%x", sha256.Sum256(raw)) != hash || json.Unmarshal(raw, &doc) != nil || doc == nil {
+		if err != nil || len(raw) > 16<<20 || (path == "manifests" || path == "blobs") && fmt.Sprintf("sha256:%x", sha256.Sum256(raw)) != hash || json.Unmarshal(raw, &doc) != nil || doc == nil {
 			return nil, 502
 		}
 		return doc, 200
 	}
 	refs, code := read("referrers", digest)
+	// Tag discovery still requires subject and content verification below.
+	if code == 404 || code == 405 {
+		refs, code = read("index", digest)
+		if code == 200 && (refs["schemaVersion"] != float64(2) || refs["mediaType"] != "application/vnd.oci.image.index.v1+json" || array(refs, "manifests") == nil) {
+			code = 502
+		}
+	}
 	if code != 200 {
 		state := map[int]string{401: "OCI 인증 필요", 403: "OCI 권한 부족", 404: "Referrers 미지원 또는 이미지 없음", 405: "Referrers 미지원"}[code]
 		if state == "" {

@@ -32,6 +32,7 @@ func TestSharedPostgresSessions(t *testing.T) {
 		if e != nil {
 			t.Fatal(e)
 		}
+		t.Cleanup(h.(*standaloneServer).closeForTest)
 		return h
 	}
 	a, b := replica(), replica()

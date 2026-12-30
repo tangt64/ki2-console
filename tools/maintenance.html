@@ -1,0 +1,150 @@
+<!doctype html><html lang="ko"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title data-en="KI² Console · Installation and recovery">KI² Console · 설치 및 복구</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f6f8;color:#22231f;font:15px/1.6 system-ui,sans-serif;word-break:keep-all;overflow-wrap:anywhere}
+header{background:#21221f;color:white;padding:16px 5%;font-weight:700}header b{background:#ffdc43;color:#181910;padding:6px;border-radius:8px;margin-right:8px}
+main{width:min(940px,94%);margin:32px auto}section{padding:22px;background:white;border:1px solid #dfe2e7;border-radius:14px;margin:16px 0}
+h1,h2{margin:0 0 10px}h2{font-size:19px}p{margin:8px 0 16px;color:#545964}
+button,input:not([type=checkbox]){font:inherit;padding:9px 12px;border-radius:8px;border:1px solid #bdc2cc;max-width:100%;min-width:0}
+button{background:#ffdc43;font-weight:700;cursor:pointer;border-color:transparent}button:disabled{opacity:.55;cursor:default}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}input:not([type=checkbox]){flex:1 1 190px}
+#report div{padding:10px 0;border-top:1px solid #eceef1;display:grid;grid-template-columns:60px 1fr 1fr;gap:8px}
+#report strong{color:#086a48}#report [data-status=WARN]{color:#945800}#report [data-status=FAIL],#msg.error{color:#ac2525}
+#msg:not(:empty){position:sticky;top:4px;background:#fff4bb;padding:12px;border-radius:8px;z-index:1}
+#paths{white-space:pre-line}label{display:block;margin:12px 0}#restore{background:#24251f;color:white}
+@media(max-width:580px){section{padding:16px}#report div{grid-template-columns:52px 1fr}#report span{grid-column:2}}
+header{display:flex;align-items:center;flex-wrap:wrap;gap:8px}#language{margin-left:auto;background:transparent;color:white;border-color:#888}main{overflow-wrap:anywhere}
+</style>
+<header><b>KI²</b> Console / <span data-en="Local administration">로컬 관리</span><button type="button" id="language">English</button></header>
+<main><h1 data-en="Installation and recovery">설치 및 복구</h1><div id="msg" role="status"></div>
+<section id="login"><h2 data-en="Administrator verification">관리자 확인</h2><p data-en="Enter the 15-minute code shown in the terminal running the maintenance tool.">관리 도구를 실행한 터미널의 15분 유효 코드를 입력하세요.</p>
+<form class="row"><input type="password" aria-label="관리 코드" required autocomplete="off"><button data-en="Connect">연결</button></form></section>
+<div id="panel" hidden>
+<section><h2 data-en="Installation checks">설치 전 진단</h2><p id="target"></p><button id="diagnose" data-en="Run checks">진단 실행</button><div id="exportPanel" hidden>
+<p data-en="The JSON contains only check names, status codes and counts. Review before sharing.">점검 항목과 판정, 집계만 담은 JSON 파일입니다. 공유 전에 내용을 확인하세요.</p>
+<button id="support" type="button" data-en="Download diagnostic summary">공유용 진단 요약 저장</button>
+</div><p id="summary"></p><div id="report"></div></section>
+<section><h2 data-en="SQLite backup and recovery">SQLite 백업 및 복구</h2>
+<p data-en="Includes accounts, groups, local MFA keys, administrator settings and selected Helm values. Back up external Secrets, Kubernetes resources and PostgreSQL separately.">계정과 그룹, 로컬 MFA 키, 관리자 설정 및 지정한 Helm values를 다룹니다. 외부 Secret, Kubernetes 자원, PostgreSQL은 별도 백업이 필요합니다.</p>
+<p id="paths"></p><div id="actions">
+<label><input id="offline" type="checkbox"> <span data-en="I have stopped console writes and verified the target paths.">콘솔 쓰기를 중지하고 대상 경로를 확인했습니다.</span></label>
+<p data-en="Type backup to back up or restore to restore into a new directory. Existing files will not be overwritten.">백업은 backup, 새 디렉터리 복원은 restore를 입력하세요. 기존 파일은 덮어쓰지 않습니다.</p>
+<div class="row"><input id="word" aria-label="작업 확인" autocomplete="off"><button id="backup" data-en="Create encrypted backup">암호화 백업</button><button id="restore" data-en="Restore to new directory">새 경로에 복원</button></div></div></section></div>
+</main><script>
+const q=id=>document.getElementById(id)
+let token='',config=null,report=null,notice='',english=false
+const translations=new Map([
+ ["관리 코드 또는 유효 시간을 확인하세요.", "Check the administrator code and expiry time."],
+ ["이미 작업이 진행 중입니다.", "An operation is already running."],
+ ["오프라인 상태와 작업명을 확인하세요.", "Confirm the offline state and operation name."],
+ ["암호화 백업을 저장했습니다.", "Encrypted backup saved."],
+ ["새 경로에 복원했습니다. 소유권과 설정을 확인한 후 전환하세요.", "Restored to a new path. Verify ownership and settings before switching."],
+ ["시작 설정에서 허용되지 않은 작업입니다.", "This operation was not enabled at startup."],
+ ["대상이 존재합니다. 새 경로를 지정해 다시 시작하세요.", "The target exists. Restart with a new path."],
+ ["작업 실패 · 파일 권한, 무결성, 키와 설치 상태를 확인하세요.", "Operation failed. Check file permissions, integrity, key and installation."],
+ ["기본", "Default"],
+ ["미지정", "Not set"],
+ ["작업 실패", "Operation failed"],
+ ["작업 중…", "Working…"],
+ ["원본 · ", "Source · "],
+ ["백업 · ", "Backup · "],
+ ["복원 · ", "Restore · "],
+ ["진단 전용 모드입니다. 파일 작업은 실행 시 경로와 키를 지정하세요.", "Checks only. Configure paths and the key at startup to enable file operations."],
+ ["통과", "Passed"],
+ ["경고", "Warnings"],
+ ["실패", "Failed"],
+ ["확인 불가 · 연결, API 지원 및 조회 권한 확인", "Unavailable. Check connectivity, API support and read permissions."],
+ ["API HTTPS 및 인증서 검증 설정 확인", "API HTTPS and certificate verification settings"],
+ ["API readyz 확인", "API readyz response"],
+ ["kube-dns 레이블 Pod Ready 확인", "Ready pods with the kube-dns label"],
+ ["CNI 수동 확인", "Check the CNI manually"],
+ ["지정 또는 기본 StorageClass 없음", "No matching or default StorageClass"],
+ ["CSI 드라이버 등록 여부 · 로컬 프로비저너는 예외", "CSI driver registration (optional for local provisioners)"],
+ ["노드 메트릭 확인", "Node metrics availability"]
+])
+function tr(value){
+ if(!english||typeof value!=='string')return value
+ return translations.get(value)??value.replace(/^Ready · cordon 제외 /,'Ready excluding cordoned nodes ').replace(/ 생성 권한$/,' creation permission')
+}
+function render(data){
+  if(data.context){
+   q('target').textContent=data.context+' / '+data.namespace+' · StorageClass '+tr(data.storage)
+   q('paths').textContent=data.bundle?[tr('원본 · ')+(data.state||tr('미지정')),tr('백업 · ')+data.bundle,tr('복원 · ')+(data.output||tr('미지정'))].join('\n'):tr('진단 전용 모드입니다. 파일 작업은 실행 시 경로와 키를 지정하세요.')
+   q('actions').hidden=!data.bundle
+   q('backup').hidden=!data.state
+   q('restore').hidden=!data.output
+   q('login').hidden=true;q('panel').hidden=false
+  }
+  if(data.checks){
+   q('exportPanel').hidden=!data.support
+   q('summary').textContent=['PASS','WARN','FAIL'].map((k,i)=>tr(['통과','경고','실패'][i])+' '+data.checks.filter(c=>c.status===k).length).join(' · ')
+   q('report').replaceChildren()
+   for(const check of data.checks){
+    const row=document.createElement('div')
+    for(const [tag,value] of [['strong',check.status],['b',check.name],['span',tr(check.detail)]]){
+     const el=document.createElement(tag);el.textContent=value
+     if(tag==='strong')el.dataset.status=check.status
+     row.append(el)
+    }
+    q('report').append(row)
+   }
+  }
+}
+q('support').onclick=()=>{
+ if(!report?.support||q('panel').hidden)return
+ const link=document.createElement('a')
+ link.href=URL.createObjectURL(new Blob([JSON.stringify(report.support,null,2)],{type:'application/json'}))
+ link.download='ki2-preflight.json'
+ link.click()
+ setTimeout(()=>URL.revokeObjectURL(link.href),1000)
+}
+q('language').onclick=()=>{
+ english=!english
+ document.documentElement.lang=english?'en':'ko'
+ q('language').textContent=english?'한국어':'English'
+ for(const el of document.querySelectorAll('[data-en]')){
+  el.dataset.ko??=el.textContent
+  el.textContent=english?el.dataset.en:el.dataset.ko
+ }
+ document.querySelector('input[type=password]').setAttribute('aria-label',english?'Administrator code':'관리 코드')
+ q('word').setAttribute('aria-label',english?'Confirm operation':'작업 확인')
+ if(config)render(config)
+ if(report)render(report)
+ q('msg').textContent=tr(notice)
+}
+async function run(action){
+ const msg=q('msg')
+ if(action==='diagnose'){
+  report=null
+  q('exportPanel').hidden=true
+  q('report').replaceChildren()
+  q('summary').textContent=''
+ }
+ msg.className=''
+ msg.textContent=tr('작업 중…')
+ document.querySelectorAll('button').forEach(b=>b.disabled=true)
+ try{
+  const r=await fetch('/operation',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+   body:JSON.stringify({action,confirm:q('word').value,offline:q('offline').checked})})
+  const data=await r.json()
+  if(r.status===403){
+   q('panel').hidden=true
+   q('login').hidden=false
+   token=''
+   q('exportPanel').hidden=true
+   config=report=null
+   for(const id of ['report','summary','paths','target'])q(id).replaceChildren()
+  }
+  if(!r.ok)throw Error(data.error||'작업 실패')
+  if(action==='status')config=data
+  if(data.checks)report=data
+  render(data)
+  notice=data.message||''
+  msg.textContent=tr(notice)
+ }catch(e){msg.className='error';notice=e.message;msg.textContent=tr(notice)}
+ finally{q('word').value='';q('offline').checked=false;document.querySelectorAll('button').forEach(b=>b.disabled=false)}
+}
+document.querySelector('form').onsubmit=e=>{e.preventDefault();const input=e.target.querySelector('input');token=input.value;input.value='';run('status')}
+for(const id of ['diagnose','backup','restore'])q(id).onclick=()=>run(id)
+</script></html>

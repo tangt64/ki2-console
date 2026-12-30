@@ -138,6 +138,7 @@ func serve() error {
 		if err != nil {
 			return err
 		}
+		defer handler.(*standaloneServer).Close()
 	}
 	srv := http.Server{Addr: net.JoinHostPort(env("BIND", "127.0.0.1"), env("PORT", "8080")), Handler: handler, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second}
 	errCh := make(chan error, 1)

@@ -20,6 +20,13 @@ import (
 	"k8s.io/client-go/rest"
 )
 
+type standaloneServer struct {
+	http.Handler
+	closeDB func() error
+}
+
+func (s *standaloneServer) Close() error { return s.closeDB() }
+
 func standaloneLogin(dir, publicOrigin, tokenFile string, next http.Handler, primary ...rest.Config) (http.Handler, error) {
 	endpoint, err := url.Parse(publicOrigin)
 	if err != nil || endpoint.Host == "" || endpoint.User != nil || endpoint.Path != "" || endpoint.RawQuery != "" || endpoint.Fragment != "" || endpoint.ForceQuery ||
@@ -91,11 +98,12 @@ func standaloneLogin(dir, publicOrigin, tokenFile string, next http.Handler, pri
 		name = "__Host-" + name
 	}
 	shared := sharedSessions{accounts, ticketDigest(publicOrigin + "|" + user + "|" + string(hash))}
+	startedAt := time.Now()
 	sessions := map[string]loginSession{}
 	var mu sync.Mutex
 	limiter := rate.NewLimiter(rate.Every(time.Second), 5)
 	console := http.StripPrefix("/console", next)
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		if r.URL.Path == "/healthz" && r.Method == http.MethodGet {
@@ -234,7 +242,11 @@ func standaloneLogin(dir, publicOrigin, tokenFile string, next http.Handler, pri
 			now := time.Now()
 			sessionNew := hex.EncodeToString(secret[:])
 			if accounts.pg {
-				if shared.issue(sessionNew, session, a, recovered, lifetime) != nil {
+				if issueErr := shared.issue(sessionNew, session, a, recovered, lifetime); issueErr != nil {
+					if errors.Is(issueErr, errSessionLimit) {
+						sessionLimitReply(w)
+						return
+					}
 					reply(w, 503, obj{"error": "공유 세션 생성 실패"})
 					return
 				}
@@ -248,12 +260,16 @@ func standaloneLogin(dir, publicOrigin, tokenFile string, next http.Handler, pri
 					endSession(sessions, k)
 				}
 			}
-			endSession(sessions, session)
-			if len(sessions) >= 128 {
+			occupied := len(sessions)
+			if _, ok := sessions[session]; ok {
+				occupied--
+			}
+			if occupied >= policy.MaxSessions {
 				mu.Unlock()
-				reply(w, 503, obj{"error": "session limit"})
+				sessionLimitReply(w)
 				return
 			}
+			endSession(sessions, session)
 			life, cancel := context.WithTimeout(context.Background(), lifetime)
 			sessions[sessionNew] = loginSession{recovered, a.ID, now.Add(lifetime), a.Name, a.Version, now, life, cancel}
 			mu.Unlock()
@@ -317,6 +333,18 @@ func standaloneLogin(dir, publicOrigin, tokenFile string, next http.Handler, pri
 			accounts.factorAPI(w, r, principal, hash, active.recovery)
 			return
 		}
+		if r.URL.Path == "/console/runtime-status" {
+			if !principal.Admin {
+				reply(w, 403, obj{"error": "관리자 전용"})
+				return
+			}
+			if r.Method != "GET" {
+				w.WriteHeader(405)
+				return
+			}
+			accounts.runtimeStatus(w, r, startedAt)
+			return
+		}
 		if r.URL.Path == "/console/policy" {
 			accounts.policyAPI(w, r, principal)
 			return
@@ -378,7 +406,15 @@ func standaloneLogin(dir, publicOrigin, tokenFile string, next http.Handler, pri
 		}
 		taskCtx := context.WithValue(r.Context(), taskGuard{}, guard)
 		console.ServeHTTP(w, r.WithContext(context.WithValue(taskCtx, noticePrincipal{}, fmt.Sprintf("account:%d", principal.ID))))
-	}), nil
+	})
+	return &standaloneServer{handler, func() error {
+		mu.Lock()
+		for key := range sessions {
+			endSession(sessions, key)
+		}
+		mu.Unlock()
+		return accounts.Close()
+	}}, nil
 }
 
 func writeLocalLogin(w http.ResponseWriter, status int, message string, pending ...bool) {

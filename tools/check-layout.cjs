@@ -31,12 +31,17 @@ async function run(){
  }
  await post('/setup',{token,password,confirm:password})
  await post('/login',{username:'admin',password})
+ if(process.env.KI2_LAYOUT_EN==='1')await p.addInitScript(()=>localStorage.setItem('ki2.live.layout','["englishNav"]'))
  await p.goto(origin+'/console/')
  await p.waitForFunction(()=>!document.querySelector('#localUsersButton').hidden)
  await p.waitForTimeout(500)
  const menu=p.locator('#nav .nav-area button:not([hidden])')
  const names=await menu.evaluateAll(list=>list.map((el,i)=>{el.dataset.checkIndex=i;return [el.id,el.textContent.trim().slice(0,34)]}))
  console.log('menu count',names.length)
+ if(names.length<10)throw Error('Missing navigation')
+ if(process.env.KI2_LAYOUT_EN==='1'){
+  for(const [id,label] of names)if(/[가-힣]/.test(label))issues.push(['untranslated',id,label])
+ }
  for(let i=0;i<names.length;i++){
  const [id,label]=names[i]
  const item=p.locator('[data-check-index="'+i+'"]')
@@ -70,7 +75,9 @@ async function run(){
   await p.unroute(/\/api\/(operations|v1\/pods)(\?.*)?$/,intercept)
  }
  seen.push(label||id)
- for(const width of [1440,768,390]){
+ for(const width of [1440,768,390,320]){
+ for(const dark of [false,true]){
+ await p.evaluate(dark=>document.body.classList.toggle('dark',dark),dark)
  await p.setViewportSize({width,height:840})
  await p.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r()))))
  const overflow=await p.evaluate(()=>{
@@ -80,7 +87,8 @@ async function run(){
  if(modal&&modal.scrollWidth>modal.clientWidth+3)errors.push(modal.id+'+'+(modal.scrollWidth-modal.clientWidth))
  return errors
  })
- if(overflow.length)issues.push([width,label||id,...overflow])
+ if(overflow.length)issues.push([width,dark?'dark':'light',label||id,...overflow])
+ }
  }
  for(let j=0;j<3&&await p.locator('dialog[open]').count();j++)await p.keyboard.press('Escape')
  }

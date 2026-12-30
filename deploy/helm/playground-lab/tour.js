@@ -28,12 +28,18 @@ function block(){
  practice()
  return json({error:'실제 작업은 직접 실습하기에서 신청해 주세요.'},422)
 }
+const taskStarted=Date.now()-60000
 window.fetch=async(url,opts={})=>{
  const u=new URL(url,location.href),body=opts.body?JSON.parse(opts.body):{},r=body.resource||u.pathname.split('/').pop()
  if(u.pathname.endsWith('/targets')&&!opts.body)return json({clusters:['demo'],current:'demo',username:'preview',admin:true})
  if(body.action==='ai-services'&&JSON.parse(body.input||'{}').op==='list')return json({items:[],profiles:[]})
  if(body.action==='ai-capability')return json({manage:true})
  if(body.action==='helmtasks'&&!['list','logs'].includes(JSON.parse(body.input||'{}').op))return block()
+ if(body.action==='helmtasks'){
+  const cmd=JSON.parse(body.input)
+  if(cmd.op==='logs')return json({lines:['[예시] demo/storefront · 복제본 변경','준비 1/2 · 최신 2','준비 2/2 · 최신 2','예시 작업 완료']})
+  return json({items:[{ID:'tour-scale',State:'done',Started:taskStarted,Done:1,Releases:['scale · deployments · demo/storefront']}]})
+ }
  if(body.action==='watch')return new Promise((_,reject)=>{
   const stop=()=>reject(new DOMException('Aborted','AbortError'))
   if(opts.signal?.aborted)stop()

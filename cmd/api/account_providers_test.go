@@ -180,6 +180,7 @@ func externalHandler(t *testing.T, config string) http.Handler {
 	if e != nil {
 		t.Fatal(e)
 	}
+	t.Cleanup(handler.(*standaloneServer).closeForTest)
 	return handler
 }
 func assertExternalSession(t *testing.T, h http.Handler, r *http.Request, prefix string) {

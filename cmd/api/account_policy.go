@@ -12,10 +12,11 @@ type loginPolicy struct {
 	Attempts       int
 	LockMinutes    int
 	SessionMinutes int
+	MaxSessions    int
 }
 
 func (s *accountStore) policy() (p loginPolicy, err error) {
-	err = s.QueryRow("SELECT min_bytes,attempts,lock_minutes,session_minutes FROM login_policy WHERE id=1").Scan(&p.MinBytes, &p.Attempts, &p.LockMinutes, &p.SessionMinutes)
+	err = s.QueryRow("SELECT min_bytes,attempts,lock_minutes,session_minutes,(SELECT maximum FROM session_policy WHERE id=1) FROM login_policy WHERE id=1").Scan(&p.MinBytes, &p.Attempts, &p.LockMinutes, &p.SessionMinutes, &p.MaxSessions)
 	return
 }
 func (s *accountStore) event(actor, action, target string) {
@@ -85,11 +86,28 @@ func (s *accountStore) policyAPI(w http.ResponseWriter, r *http.Request, a conso
 	fail := func() { reply(w, 503, obj{"error": "정책 저장소 오류"}) }
 	if r.Method == "POST" {
 		var p loginPolicy
-		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&p) != nil || p.MinBytes < 12 || p.MinBytes > 72 || p.Attempts < 3 || p.Attempts > 20 || p.LockMinutes < 1 || p.LockMinutes > 1440 || p.SessionMinutes < 5 || p.SessionMinutes > 1440 {
+		p.MaxSessions = -1 // Older clients omit this field.
+		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&p) != nil || p.MinBytes < 12 || p.MinBytes > 72 || p.Attempts < 3 || p.Attempts > 20 || p.LockMinutes < 1 || p.LockMinutes > 1440 || p.SessionMinutes < 5 || p.SessionMinutes > 1440 || (p.MaxSessions != -1 && (p.MaxSessions < 2 || p.MaxSessions > 4096)) {
 			reply(w, 400, obj{"error": "정책 범위를 확인하세요."})
 			return
 		}
-		if _, e := s.Exec("UPDATE login_policy SET min_bytes=?,attempts=?,lock_minutes=?,session_minutes=? WHERE id=1", p.MinBytes, p.Attempts, p.LockMinutes, p.SessionMinutes); e != nil {
+		tx, e := s.Begin()
+		if e != nil {
+			fail()
+			return
+		}
+		defer tx.Rollback()
+		if p.MaxSessions != -1 {
+			if _, e = tx.Exec("UPDATE session_policy SET maximum=? WHERE id=1", p.MaxSessions); e != nil {
+				fail()
+				return
+			}
+		}
+		if _, e := tx.Exec("UPDATE login_policy SET min_bytes=?,attempts=?,lock_minutes=?,session_minutes=? WHERE id=1", p.MinBytes, p.Attempts, p.LockMinutes, p.SessionMinutes); e != nil {
+			fail()
+			return
+		}
+		if tx.Commit() != nil {
 			fail()
 			return
 		}

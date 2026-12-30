@@ -32,6 +32,14 @@ func TestAccountPolicy(t *testing.T) {
 	change(consoleAccount{}, raw, 403)
 	change(owner, "{}", 400)
 	change(owner, raw, 200)
+	if p, err := db.policy(); err != nil || p.MaxSessions != 128 {
+		t.Fatal("incorrect default limit")
+	}
+	withLimit := func(n string) string { return strings.TrimSuffix(raw, "}") + `,"MaxSessions":` + n + "}" }
+	change(owner, withLimit("1"), 400)
+	change(owner, withLimit("4097"), 400)
+	change(owner, withLimit("10"), 200)
+	change(owner, raw, 200)
 	p, e := db.policy()
 	if e != nil || p.Attempts != 3 {
 		t.Fatal(e)
@@ -48,7 +56,7 @@ func TestAccountPolicy(t *testing.T) {
 	}
 	defer db.Close()
 	p, e = db.policy()
-	if e != nil || p.MinBytes != 16 || p.SessionMinutes != 30 {
+	if e != nil || p.MinBytes != 16 || p.SessionMinutes != 30 || p.MaxSessions != 10 {
 		t.Fatal("policy lost")
 	}
 	if db.recordAttempt(owner, true, p, 122) || !db.recordAttempt(owner, true, p, 123) {

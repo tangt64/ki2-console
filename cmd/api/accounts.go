@@ -70,6 +70,8 @@ func openAccounts(dir string) (*accountStore, error) {
  CREATE TRIGGER IF NOT EXISTS cleanup_profile AFTER DELETE ON accounts BEGIN DELETE FROM account_profiles WHERE account_id=OLD.id; END;
  CREATE TABLE IF NOT EXISTS factors(account_id INTEGER PRIMARY KEY,secret BLOB NOT NULL,active INTEGER NOT NULL,expires INTEGER NOT NULL,last_step INTEGER NOT NULL,recovery TEXT NOT NULL);
  CREATE TRIGGER IF NOT EXISTS cleanup_factor AFTER DELETE ON accounts BEGIN DELETE FROM factors WHERE account_id=OLD.id; END;
+ CREATE TABLE IF NOT EXISTS session_policy(id INTEGER PRIMARY KEY, maximum INTEGER NOT NULL CHECK(maximum BETWEEN 2 AND 4096));
+ INSERT INTO session_policy VALUES(1,128) ON CONFLICT(id) DO NOTHING;
  CREATE TABLE IF NOT EXISTS login_policy(id INTEGER PRIMARY KEY,min_bytes INTEGER NOT NULL,attempts INTEGER NOT NULL,lock_minutes INTEGER NOT NULL,session_minutes INTEGER NOT NULL);
  INSERT INTO login_policy VALUES(1,12,5,15,480) ON CONFLICT(id) DO NOTHING;
  CREATE TABLE IF NOT EXISTS login_limits(account_id INTEGER PRIMARY KEY,failures INTEGER NOT NULL,locked_until INTEGER NOT NULL);

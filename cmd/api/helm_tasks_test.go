@@ -87,8 +87,16 @@ func TestHelmWorkerRestart(t *testing.T) {
 			t.Fatal(items)
 		}
 		for _, item := range items {
+			if item.StopRequested != (i == 1 && item.ID == "live") {
+				t.Fatal("stop request persistence", item)
+			}
 			if item.State != map[string]string{"lost": "interrupted", "live": "running"}[item.ID] || item.Done != 1 {
 				t.Fatal(item)
+			}
+		}
+		if i == 0 {
+			if code, _ := e.taskAPI(ctx, cfg, "alice", `{"Op":"stop","ID":"live"}`); code != 200 {
+				t.Fatal(code)
 			}
 		}
 		code, res = e.taskAPI(ctx, cfg, "alice", `{"Op":"logs","ID":"lost"}`)

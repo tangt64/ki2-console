@@ -56,3 +56,16 @@ func TestLifecycleAccessAndPagination(t *testing.T) {
 		t.Fatal(data)
 	}
 }
+
+func TestLifecycleReadyEvidence(t *testing.T) {
+	for _, status := range []string{"True", "False", "Unknown", ""} {
+		m := obj{"status": obj{"conditions": []any{obj{"type": "Ready", "status": status}}}}
+		ready, known := lifecycleReady(m)
+		if ready != (status == "True") || known != (status == "True" || status == "False") {
+			t.Fatal(status, ready, known)
+		}
+	}
+	if ready, known := lifecycleReady(obj{}); ready || known {
+		t.Fatal("missing condition must remain unknown")
+	}
+}

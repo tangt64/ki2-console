@@ -74,6 +74,7 @@ func TestAccountDelivery(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
+	t.Cleanup(h.(*standaloneServer).closeForTest)
 	post := func(path, body string, c *http.Cookie, want int) *http.Cookie {
 		req := httptest.NewRequest("POST", origin+path, strings.NewReader(body))
 		req.Header.Set("Origin", origin)

@@ -16,6 +16,8 @@ type sharedSessions struct {
 	scope string
 }
 
+var errSessionLimit = errors.New("session limit")
+
 func (p sharedSessions) issue(token, old string, a consoleAccount, recovery bool, ttl time.Duration) error {
 	tx, e := p.s.Begin()
 	if e != nil {
@@ -32,8 +34,12 @@ func (p sharedSessions) issue(token, old string, a consoleAccount, recovery bool
 	if e = tx.QueryRow("SELECT count(*) FROM console_sessions WHERE scope=?", p.scope).Scan(&n); e != nil {
 		return e
 	}
-	if n >= 128 {
-		return errors.New("session limit")
+	var maximum int
+	if e = tx.QueryRow("SELECT maximum FROM session_policy WHERE id=1").Scan(&maximum); e != nil {
+		return e
+	}
+	if n >= maximum {
+		return errSessionLimit
 	}
 	_, e = tx.Exec("INSERT INTO console_sessions(digest,scope,uid,revision,recovery,expires) VALUES(?,?,?,?,?,CURRENT_TIMESTAMP+? * interval '1 second')", ticketDigest(token), p.scope, a.ID, a.Version, recovery, int64(ttl.Seconds()))
 	if e != nil {

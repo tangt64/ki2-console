@@ -168,6 +168,7 @@ if __name__=='__main__':
         invite_mail.init(con)
         for table in ('auth','invites'):
             con.execute(f'CREATE TABLE IF NOT EXISTS {table} (id TEXT PRIMARY KEY,name TEXT UNIQUE,expires INTEGER)')
+        admin_web.activity_init(con)
     con.close()
     context=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.minimum_version=ssl.TLSVersion.TLSv1_2

@@ -25,12 +25,13 @@ type change struct {
 	payload               []byte
 }
 type engine struct {
-	streams streamPool
-	state   *sharedState
-	mu      sync.Mutex
-	plans   map[string]change
-	history map[string][]obj
-	writer  io.Writer
+	streams   streamPool
+	state     *sharedState
+	mu        sync.Mutex
+	plans     map[string]change
+	history   map[string][]obj
+	revisions []specRevision
+	writer    io.Writer
 }
 
 func newEngine(w io.Writer) *engine {
@@ -284,8 +285,10 @@ func (e *engine) operate(ctx context.Context, c cluster, actor string, b input) 
 		if r != p.resource {
 			return upstream(409)
 		}
+		var original obj
 		if p.method != "POST" {
 			now, status := c.current(ctx, r, b)
+			original = now
 			if p.uid == "" && status != 404 {
 				return upstream(409)
 			}
@@ -301,8 +304,15 @@ func (e *engine) operate(ctx context.Context, c cluster, actor string, b input) 
 		if err := e.record(actor, b, stage, 102); err != nil {
 			return failure(502, "감사 기록 저장 실패")
 		}
-		if _, s = p.send(ctx, c, false); s != 200 {
+		applied, s := p.send(ctx, c, false)
+		if s != 200 {
 			return upstream(s)
+		}
+		if dest, ok := ctx.Value(taskResultKey{}).(*obj); ok {
+			*dest = applied
+		}
+		if original != nil && p.method != "DELETE" {
+			e.remember(actor, c.host, r, original)
 		}
 		return 200, obj{"ok": true}
 	}
@@ -518,6 +528,9 @@ func (e *engine) operate(ctx context.Context, c cluster, actor string, b input) 
 		for _, v := range array(current, "spec.containers") {
 			names = append(names, str(object(v), "name", ""))
 		}
+		if b.ID == "spec-history" {
+			return e.previous(actor, c.host, r, current, b.Input)
+		}
 		result := obj{"yaml": clean(current), "containers": names}
 		if b.Resource == "pods" && b.ID == "stream-access" {
 			result["streamAccess"] = c.streamAccess(ctx, b)
@@ -640,6 +653,7 @@ func (e *engine) operate(ctx context.Context, c cluster, actor string, b input) 
 			meta["resourceVersion"] = rv
 		}
 	}
+	gitManaged := managedByGit(current)
 	before := clean(current)
 	if b.Action == "restart" || b.Action == "scale" || b.Action == "rollback" || b.Action == "revisions" {
 		stateful := b.Resource == "statefulsets" && (b.Action == "scale" || b.Action == "restart")
@@ -741,11 +755,21 @@ func (e *engine) operate(ctx context.Context, c cluster, actor string, b input) 
 			risk = c.scaleRisk(ctx, b.Namespace, dry)
 		}
 	}
+	riskEN := risk
+	if gitManaged {
+		riskEN = strings.TrimSpace(riskEN + " GitOps markers detected. Direct changes may be reverted during synchronization.")
+		risk = strings.TrimSpace(risk + " GitOps 관리 표시가 있습니다. 직접 변경하면 다음 동기화에서 되돌아갈 수 있습니다.")
+	}
+	if p.method == "DELETE" {
+		ko, en := c.deletionImpact(ctx, r, b)
+		risk = strings.TrimSpace(risk + " " + ko)
+		riskEN = strings.TrimSpace(riskEN + " " + en)
+	}
 	issued = e.save(p)
 	if issued == "" {
 		return upstream(429)
 	}
-	return 200, obj{"ticket": issued, "before": before, "after": after, "name": b.Name, "scaleRisk": risk}
+	return 200, obj{"ticket": issued, "before": before, "after": after, "name": b.Name, "scaleRisk": risk, "scaleRiskEn": riskEN}
 }
 func ensure(m obj, k string) obj {
 	v := object(m[k])
